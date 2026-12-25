@@ -9,14 +9,13 @@ import { Segmented } from "@/components/finance/segmented";
 import { dayInSG } from "@/lib/dates";
 import { dayLabel } from "@/lib/finance-format";
 import {
-  FLAT_TYPE_LABELS, PRIVATE_SEGMENTS, clampInputs, findSeries, inputsFromMarket, latestPoint, parseInputs, quarterFromNumber, quarterLabel,
-  quarterNumber, readInputs, townLabel,
+  FLAT_TYPE_LABELS, PRIVATE_SEGMENTS, findSeries, homeFiguresTo, latestPoint, quarterLabel, readInputs, townLabel,
 } from "@/lib/housing";
+import { NEW_DRAFT, fromMarket, type Draft, type MarketChoice } from "@/lib/housing-draft";
 import { housingAction, loadHousing, messageOf, type HousingData, type ProjectsRefresh, type Refresh, type Scenario } from "./api";
 import type { Project } from "@/lib/housing-projects";
-import { EMPTY_PROPERTY, linkHousingProject, referenceQuote } from "@/lib/housing-property";
-import { MarketView, type MarketChoice } from "./market-view";
-import { NEW_DRAFT, RentOrBuy, type Draft } from "./rent-or-buy";
+import { MarketView } from "./market-view";
+import { RentOrBuy } from "./rent-or-buy";
 import { ApiAccessDialog } from "@/components/finance/api-access-dialog";
 
 const TAB_KEY = "housing.tab";
@@ -120,40 +119,17 @@ export function HousingApp() {
 
   function compare(choice: MarketChoice) {
     if (!data) return;
-    // A selected band supplies quotes. AV is rent × 12 only when its auto
-    // proxy is enabled; an actual IRAS annual value is retained.
-    const filled = choice.kind === "project"
-      ? { kind: "private" as const, market: choice.market, loan_type: "bank" as const, price: choice.price, rent: choice.rent }
-      : inputsFromMarket(data.market, choice);
-    let inputs;
+    const before = draft;
+    let next: Draft;
     try {
-      // The growth of prices and rents is the market's: left to its estimates.
-      const project = choice.kind === "project" ? data.projects.find(p => p.name === choice.name) : undefined;
-      const property = choice.kind === "project" ? { ...EMPTY_PROPERTY, ...draft.inputs.property, project: choice.name, area: null, area_band: choice.band, bedrooms: null } : undefined;
-      const priceSource = project && property ? referenceQuote(property, project, "price", "p50") : null;
-      const rentSource = project && property ? referenceQuote(property, project, "rent", "p50") : null;
-      if (choice.kind === "project") {
-        if (priceSource) filled.price = priceSource.amount;
-        if (rentSource) filled.rent = rentSource.amount;
-      }
-      const base = project ? linkHousingProject(clampInputs(draft.inputs), project) : clampInputs(draft.inputs);
-      inputs = parseInputs({
-        ...base,
-        ...filled,
-        ...(project && property ? { property: { ...property, price_source: priceSource, rent_source: rentSource } } : { property: { ...EMPTY_PROPERTY, ...draft.inputs.property, project: null, price_source: null, rent_source: null } }),
-        ...(filled.kind === "private" && draft.inputs.loan_type === "hdb" ? { loan_type: "bank" } : {}),
-        auto: choice.kind === "project" ? draft.inputs.auto : [...draft.inputs.auto, "growth", "rent_growth"],
-        // A development brings its lease as URA records it; anything else, none until given.
-        ...(base.guidance ? { guidance: { ...base.guidance, confirmed: false,
-          ...(choice.kind === "project" && choice.lease ? choice.lease : { tenure: "unknown", lease_start: null }) } } : {}),
-      });
+      next = fromMarket(draft, { market: data.market, projects: data.projects ?? [] }, choice);
     } catch (err) {
       toast.error(`The market's figures could not be used: ${messageOf(err)}`);
       return;
     }
-    setDraft((d) => ({ ...d, inputs }));
+    setDraft(() => next);
     setTab("compare");
-    toast.success(filledFrom(data, choice));
+    toast.success(filledFrom(data, choice), { action: { label: "Undo", onClick: () => setDraft(() => before) } });
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -200,11 +176,7 @@ export function HousingApp() {
 
   const empty = data.market.series.length === 0;
   const updated = data.market.refreshed_at;
-  // The newest quarter anything has a figure for: what "up to date" means here.
-  const newest = data.market.series.reduce<number | null>((n, s) => {
-    const last = quarterNumber(s.start) + s.values.length - 1;
-    return n === null || last > n ? last : n;
-  }, null);
+  const to = homeFiguresTo(data.market);
 
   return (
     <div className="space-y-6">
@@ -219,9 +191,9 @@ export function HousingApp() {
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <Button variant="outline" onClick={()=>setApiAccess(true)}><Bot/>AI 分析 / Prompt</Button>
-          {newest !== null && (
+          {to && (
             <span className="text-xs text-muted-foreground">
-              Figures to {quarterLabel(quarterFromNumber(newest))}{updated && `, read ${dayLabel(dayInSG(updated))}`}
+              Home prices and rents to {quarterLabel(to)}{updated && `, read ${dayLabel(dayInSG(updated))}`}
             </span>
           )}
           <Button variant="outline" disabled={refreshing} onClick={() => void refresh()}>

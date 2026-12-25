@@ -10,7 +10,8 @@ import { dayInSG } from "@/lib/dates";
 import { dayLabel, money } from "@/lib/finance-format";
 import type { ScenarioInputs } from "@/lib/housing";
 import { bandLabel, SQFT_PER_SQM, type Project } from "@/lib/housing-projects";
-import { EMPTY_PROPERTY, linkHousingProject, listingFilters, listingUrl, propertyComparables, propertySqft, referenceQuote, type HousingProperty, type HousingQuote } from "@/lib/housing-property";
+import { linkHousingProject } from "@/lib/housing-draft";
+import { EMPTY_PROPERTY, listingFilters, listingUrl, propertyComparables, propertySqft, referenceQuote, type HousingProperty, type HousingQuote } from "@/lib/housing-property";
 import { Card } from "./market-view";
 
 export function PropertyInputs({ inputs, projects, onChange, onRefresh }: {

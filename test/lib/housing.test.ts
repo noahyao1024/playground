@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { loanSchedule } from "@/lib/finance";
 import {
-  DEFAULT_INPUTS, InputError, additionalBuyerStampDuty, buyerStampDuty, changeOver, clampInputs, grossYield, hdbTowns, inputsFromMarket, latestPoint,
+  DEFAULT_INPUTS, InputError, MAINTENANCE, additionalBuyerStampDuty, buyerStampDuty, changeOver, clampInputs, grossYield, hdbTowns, homeFiguresTo, inputsFromMarket, latestPoint,
   nextQuarter, notesOn, ownerOccupierTax, paired, parseInputs, pointsOf, quarterLabel, quarterNumber, quarterOfDay, quarterStart, quarterYear, readInputs,
   bankRateChanges, rentOrBuy, sellerStampDuty, steadyEconomy, townLabel, townTable, valueIn, withinLimits, yearlyGrowth,
   type Economy, type MarketData, type MarketSeries, type ScenarioInputs,
 } from "@/lib/housing";
+import { newGuidance } from "@/lib/housing-guidance";
 
 describe("quarters", () => {
   it("turns a quarter into its first day and back, and nothing else into one", () => {
@@ -218,15 +219,15 @@ describe("clampInputs", () => {
 describe("rentOrBuy", () => {
   const base: ScenarioInputs = { ...DEFAULT_INPUTS, residency: "pr", kind: "private", loan_type: "bank", price: 1_000_000, renovation: 0, buy_costs: 0, financing: { outstanding_loans: 0, borrower_age: 30 } };
 
-  it("works out the money up front, CPF paying what it may: the down payment past a bank's 5% in cash, and BSD", () => {
+  it("works out the money up front, CPF paying what it may: the down payment past a bank's 5% in cash, and the stamp duties", () => {
     const bank = rentOrBuy({ ...base, cpf_balance: 300_000, buy_costs: 5_000, renovation: 30_000 }).upfront;
     expect(bank).toEqual({
       down_payment: 250_000, loan: 750_000, bsd: 24_600, absd: 50_000, buy_costs: 5_000, renovation: 30_000,
-      total: 359_600, from_cpf: 224_600, from_cash: 135_000,
+      total: 359_600, from_cpf: 274_600, from_cash: 85_000,
     });
     // HDB's loan wants no cash: CPF may pay the whole down payment.
     const hdb = rentOrBuy({ ...base, kind: "hdb", loan_type: "hdb", cpf_balance: 300_000, buy_costs: 5_000, renovation: 30_000 }).upfront;
-    expect(hdb).toMatchObject({ from_cpf: 274_600, from_cash: 85_000 });
+    expect(hdb).toMatchObject({ from_cpf: 300_000, from_cash: 59_600 });
     // Less in CPF than it may pay: all of it goes in.
     expect(rentOrBuy({ ...base, cpf_balance: 10_000 }).upfront).toMatchObject({ from_cpf: 10_000, from_cash: 314_600 });
   });
@@ -437,5 +438,41 @@ describe("notesOn", () => {
     expect(notesOn({ ...DEFAULT_INPUTS, residency: "foreigner", kind: "private", loan_type: "bank", cpf_monthly: 100 }).join(" ")).toMatch(/no CPF/);
     // The figures go ahead regardless.
     expect(rentOrBuy({ ...DEFAULT_INPUTS, residency: "foreigner" }).upfront.absd).toBe(360_000);
+  });
+
+  it("says that HDB does not lend to a household of PRs", () => {
+    const says = (over: Partial<ScenarioInputs>) => notesOn({ ...DEFAULT_INPUTS, residency: "pr", kind: "hdb", loan_type: "hdb", ...over }).some((n) => n.includes("PR 家庭需向银行贷款"));
+    expect(says({})).toBe(true);
+    for (const over of [{ residency: "citizen" }, { loan_type: "bank" }, { loan_share: 0 }] as const) expect(says(over)).toBe(false);
+  });
+
+  it("says when no lease counts because none was given, and what a flat's is", () => {
+    const says = (tenure: "unknown" | "freehold" | "leasehold", kind: "hdb" | "private") =>
+      notesOn({ ...DEFAULT_INPUTS, residency: "citizen", kind, guidance: { ...newGuidance("2026-10-05"), tenure, lease_start: 2000 } }).filter((n) => n.includes("没有计入租约折损"));
+    expect(says("unknown", "hdb").join()).toContain("99 年地契");
+    expect(says("unknown", "private")).toHaveLength(1);
+    expect(says("unknown", "private").join()).not.toContain("99 年地契");
+    for (const tenure of ["freehold", "leasehold"] as const) expect(says(tenure, "private")).toEqual([]);
+  });
+
+  it("asks after a private home still costed with a flat's maintenance", () => {
+    const says = (over: Partial<ScenarioInputs>) => notesOn({ ...DEFAULT_INPUTS, residency: "citizen", ...over }).some((n) => n.includes("物业费"));
+    expect(says({ kind: "private", loan_type: "bank" })).toBe(true);
+    expect(says({ kind: "private", loan_type: "bank", maintenance: MAINTENANCE.private })).toBe(false);
+    expect(says({ kind: "hdb" })).toBe(false);
+  });
+});
+
+describe("homeFiguresTo", () => {
+  it("is as far as home prices and rents all go, whatever monthly rates and prices reach", () => {
+    const upTo = (series: MarketSeries["series"], area: string, values: Array<number | null>): MarketSeries => ({ series, area, segment: "4-room", start: "2026-Q1", values });
+    const data = (...series: MarketSeries[]): MarketData => ({ series, refreshed_at: null });
+    // One town behind another is not the source behind: its newest anywhere counts.
+    const resale = [upTo("hdb_resale", "A TOWN", [1]), upTo("hdb_resale", "B TOWN", [1, 2, null])];
+    const rents = upTo("hdb_rent", "A TOWN", [1, 2, 3]);
+    const monthly = [upTo("sora", "ALL", [1, 2, 3, 4]), upTo("cpi", "ALL", [1, 2, 3, 4])];
+    expect(homeFiguresTo(data(...resale, rents, ...monthly))).toBe("2026-Q2");
+    expect(homeFiguresTo(data(rents, ...monthly))).toBe("2026-Q3");
+    expect(homeFiguresTo(data(...monthly))).toBeNull();
   });
 });

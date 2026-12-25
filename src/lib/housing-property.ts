@@ -1,7 +1,5 @@
-import { newGuidance } from "./housing-guidance";
 import { SQFT_PER_SQM, bandLabel, lastYear, leaseOf, marketForProject, projectName, psfOf, sqftOf, summarize, type Band, type Project } from "./housing-projects";
 import type { ScenarioInputs } from "./housing";
-import { dayInSG } from "./dates";
 
 export const QUOTE_KINDS = ["listing", "ura_p50", "ura_mean"] as const;
 export type HousingQuote = {
@@ -99,14 +97,6 @@ export function listingFilters(value: string | null) {
   return { search: q.get("search") === "true" || /\/property-for-(rent|sale)(\/|$)/.test(url.pathname),
     type: q.get("listingType") === "rent" || /for-rent/.test(url.pathname) ? "rent" : q.get("listingType") === "sale" || /for-sale/.test(url.pathname) ? "sale" : null,
     min_price: number("minPrice"), max_price: number("maxPrice"), min_sqft: number("minSize"), max_sqft: number("maxSize"), bedrooms };
-}
-
-/** Link a project explicitly, retaining the buyer's prices, fees and manual growth assumptions. */
-export function linkHousingProject(inputs: ScenarioInputs, project: Project): ScenarioInputs {
-  const guidance = inputs.guidance ?? { ...newGuidance(dayInSG(new Date())), annual_value_auto: false, cpf_mode: inputs.cpf_balance + inputs.cpf_monthly > 0 ? "manual" as const : "none" as const };
-  const lease = leaseOf(project.tenure);
-  return { ...inputs, kind: "private", loan_type: "bank", market: marketForProject(project), property: { ...EMPTY_PROPERTY, ...inputs.property, project: project.name },
-    guidance: { ...guidance, confirmed: false, ...(lease ?? { tenure: "unknown" as const, lease_start: null }) } };
 }
 
 /** Comparable sales have area but no bedrooms; rentals have bands and bedrooms, neither has bathrooms. */

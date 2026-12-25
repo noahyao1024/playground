@@ -40,6 +40,13 @@ describe("housing analysis and images",()=>{
     expect(result.comparison?.effective_inputs.guidance?.cpf_scheme).toBe(i.guidance?.cpf_scheme);
   });
 
+  it("says when no lease was given, which leaves the home worth more than it may be",()=>{
+    const codes=(tenure: "unknown" | "freehold" | "leasehold")=>analyseHousing(housingMarket(),[],{...housingInputs(),guidance:{...housingInputs().guidance!,tenure}},"none",false).comparison!.checks.map(c=>c.code);
+    expect(codes("unknown")).toContain("lease_unknown");
+    expect(codes("freehold")).not.toContain("lease_unknown");
+    expect(codes("leasehold")).not.toContain("lease_unknown");
+  });
+
   it("escapes saved text in SVG and preserves gaps rather than joining them",()=>{
     const chart=marketChart({series:"ura_ppi",area:'<script>alert("x")</script>&',segment:"non-landed",start:"2025-Q1",values:[100,null,120]});
     const svg=chartSvg(chart);

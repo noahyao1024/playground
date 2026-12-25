@@ -266,7 +266,8 @@ Every response also carries `frame-ancestors 'none'` and its old-browser twin,
   buyer's instalments and sits in the renter's account. Each year ends with the
   home as though sold: its grown price less the loan, the agent and legal fees,
   and seller's stamp duty within four years. The year buying pulls ahead is the
-  first whose end finds it ahead.
+  first whose end finds it ahead. A home chosen on the Market tab starts a new
+  comparison with the buyer, loan and savings of the one that was open.
 - **A month of owning, taken apart**: what goes out (the instalment and the
   running costs) against what is a cost. Principal is not one — it stays yours,
   in the home. Interest, S&CC, property tax and repairs are; so are the stamp

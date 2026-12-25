@@ -29,7 +29,7 @@ const inputDescriptions: Record<keyof typeof INPUT_LIMITS, string> = {
   spread: "Percentage points over 3-month compounded SORA after a bank loan's lock-in.",
   buy_costs: "One-time legal, valuation and other buying costs, S$; excludes stamp duties.",
   renovation: "One-time renovation budget, S$.",
-  maintenance: "Monthly S&CC / condo maintenance, S$.",
+  maintenance: "Monthly S&CC / condo maintenance, S$. The default is an HDB flat's; give a private home its own, or the 350 the page starts one from.",
   upkeep: "Annual repairs and insurance, S$.",
   cost_growth: "Annual CPI inflation / running-cost growth, percent; also discounts the displayed final gap into baseline purchasing power.",
   annual_value: "IRAS annual value, S$/year, for owner-occupier property tax. Guided annual_value_auto uses rent × 12 as a rough proxy.",
@@ -96,7 +96,7 @@ export function housingOpenApi(origin: string) {
               oneOf: HOUSING_ACTIONS.map(a => ref(actionName(a))),
               discriminator: { propertyName: "action", mapping: Object.fromEntries(HOUSING_ACTIONS.map(a => [a, `#/components/schemas/${actionName(a)}`])) },
             }, examples: {
-              save: { summary: "Save a guided private-home comparison with no CPF", value: { action:"saveScenario", name:"Condo example", inputs:{ price:1500000, rent:4200, residency:"pr", nth:1, kind:"private", loan_type:"bank", guidance:{ as_of:"2026-10-06", confirmed:true, tenure:"leasehold", lease_start:2011, lease_term:99, cpf_mode:"none", cpf_rules:CPF_PR_RULES } } } },
+              save: { summary: "Save a guided private-home comparison with no CPF", value: { action:"saveScenario", name:"Condo example", inputs:{ price:1500000, rent:4200, residency:"pr", nth:1, kind:"private", loan_type:"bank", maintenance:350, guidance:{ as_of:"2026-10-06", confirmed:true, tenure:"leasehold", lease_start:2011, lease_term:99, cpf_mode:"none", cpf_rules:CPF_PR_RULES } } } },
               follow: { summary: "Follow a development by its URA name (replace the example)", value:{action:"followProject",name:"EXAMPLE CONDO"} },
               refresh: { summary: "Read only changed market datasets", value:{action:"refresh",force:false} },
             } } },

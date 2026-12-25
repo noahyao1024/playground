@@ -4,14 +4,15 @@ import { NumberInput } from "@/components/ui/number-input";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { dayInSG } from "@/lib/dates";
-import { CPF_PR_RULES, newGuidance, prContributionYear, remainingLease, salaryOa, type HousingGuidance } from "@/lib/housing-guidance";
+import { guidanceOf } from "@/lib/housing-draft";
+import { CPF_PR_RULES, prContributionYear, remainingLease, salaryOa, type HousingGuidance } from "@/lib/housing-guidance";
 import type { ScenarioInputs } from "@/lib/housing";
 import { bankFinancing, DEFAULT_FINANCING } from "@/lib/housing-financing";
 import { Card } from "./market-view";
 import { quoteSource } from "@/lib/housing-property";
 
 export function GuidedInputs({ inputs, onChange: changeInputs }: { inputs: ScenarioInputs; onChange: (v: Partial<ScenarioInputs>) => void }) {
-  const g = inputs.guidance ?? { ...newGuidance(dayInSG(new Date())), annual_value_auto: false };
+  const g = guidanceOf(inputs);
   const onChange = (v: Partial<ScenarioInputs>) => changeInputs({ guidance: g, ...v });
   const update = (v: Partial<HousingGuidance>) => onChange({ guidance: {
     ...g,
@@ -49,11 +50,11 @@ export function GuidedInputs({ inputs, onChange: changeInputs }: { inputs: Scena
       <div className="mt-3 grid grid-cols-2 gap-3">
         {select("quick-residency", "买方身份 *", inputs.residency, [["citizen","新加坡公民"],["pr","永久居民 PR"],["foreigner","外国人"]], v=>onChange({residency:v as ScenarioInputs["residency"]}))}
         {select("quick-nth", "购买后拥有房产数 *", String(inputs.nth), [["1","第一套"],["2","第二套"],["3","第三套及以上"]], v=>onChange({nth:Number(v)}))}
-        {select("quick-kind", "房屋类型 *", inputs.kind, [["private","私人住宅 / 公寓"],["hdb","HDB 组屋"]], v=>onChange({kind:v as ScenarioInputs["kind"], maintenance:v === "private" ? 350 : 90}))}
+        {select("quick-kind", "房屋类型 *", inputs.kind, [["private","私人住宅 / 公寓"],["hdb","HDB 组屋"]], v=>onChange({kind:v as ScenarioInputs["kind"]}))}
         {select("quick-loan", "贷款方式（可调整）", inputs.loan_share === 0 ? "none" : inputs.loan_type, [["bank","银行贷款"],...(inputs.kind === "hdb" ? [["hdb","HDB 贷款"] as [string,string]] : []),["none","不贷款"]],v=>onChange(v === "none" ? {loan_share:0} : {loan_type:v as ScenarioInputs["loan_type"],loan_share:75}))}
       </div>
       <Label className="mt-3 flex items-start gap-2 text-xs font-normal"><input type="checkbox" checked={g.confirmed} onChange={e=>update({confirmed:e.target.checked})}/>我已确认以上身份、房产数及类型（用于税费估算；联名购房或减免请另核实）。</Label>
-      <p className="mt-3 text-xs text-muted-foreground">默认估算：贷款 {inputs.loan_share}% / {inputs.loan_years} 年，装修 S${inputs.renovation.toLocaleString()}，维护 S${inputs.maintenance}/月，法律等费用 S${inputs.buy_costs.toLocaleString()}。均可在高级设置修改。房产税使用 AV {g.annual_value_auto ? (Number.isFinite(inputs.rent) ? `粗估 S$${(Math.min(10000000, inputs.rent * 12)).toLocaleString()}/年（整套月租 × 12，上限一千万）` : "粗估待填写月租") : `手动 S$${inputs.annual_value.toLocaleString()}/年`}：请在 IRAS 核实，挂牌月租 × 12 仅为粗略替代值。</p>
+      <p className="mt-3 text-xs text-muted-foreground">默认估算：贷款 {inputs.loan_share}% / {inputs.loan_years} 年，装修 S${inputs.renovation.toLocaleString()}，维护 S${inputs.maintenance}/月，法律等费用 S${inputs.buy_costs.toLocaleString()}，租房中介及印花税 S${inputs.rent_costs.toLocaleString()}/年。均可在高级设置修改。房产税使用 AV {g.annual_value_auto ? (Number.isFinite(inputs.rent) ? `粗估 S$${(Math.min(10000000, inputs.rent * 12)).toLocaleString()}/年（整套月租 × 12，上限一千万）` : "粗估待填写月租") : `手动 S$${inputs.annual_value.toLocaleString()}/年`}：请在 IRAS 核实，挂牌月租 × 12 仅为粗略替代值。</p>
     </Card>
     {inputs.loan_type === "bank" && inputs.loan_share > 0 && <Card title="银行融资核对" sub="已有房贷笔数和借款年龄会影响现金首付；与 ABSD 的房产套数分开。">
       <div className="grid grid-cols-2 gap-3">

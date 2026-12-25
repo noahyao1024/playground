@@ -29,10 +29,20 @@ describe("CPF salary estimates and usage", () => {
     expect(estimatedOa(500, 30)).toBe(52.84);
     expect(estimatedOa(6000, 60)).toBeLessThan(estimatedOa(6000, 30));
   });
+  it("moves to the next age band with the birthday, not a year after it", () => {
+    // CPF's bands are "35 and below", "above 35 to 45": the second begins the
+    // month after the 35th birthday, and so covers someone aged 35.
+    expect([34, 35, 44, 45].map((age) => estimatedOa(8000, age))).toEqual([1840.23, 1680.39, 1680.39, 1520.26]);
+    expect([49, 50, 54, 55].map((age) => estimatedOa(8000, age))).toEqual([1520.26, 1200.28, 1200.28, 960.16]);
+    expect([59, 60, 64, 65].map((age) => estimatedOa(8000, age))).toEqual([960.16, 280, 280, estimatedOa(8000, 66)]);
+    // A PR's first two years have bands of their own, with the same edges.
+    for (const year of [1, 2] as const) expect(estimatedOa(8000, 60, 2026, year)).toBe(estimatedOa(8000, 61, 2026, year));
+    expect(estimatedOa(8000, 55, 2026, 2)).toBe(estimatedOa(8000, 56, 2026, 2));
+  });
   it("changes OA as the buyer ages, stops at retirement and requires eligibility", () => {
-    const g = { ...newGuidance("2026-10-05"), cpf_mode: "salary" as const, salary: 6000, age: 55, cpf_eligible: true };
+    const g = { ...newGuidance("2026-10-05"), cpf_mode: "salary" as const, salary: 6000, age: 54, cpf_eligible: true };
     expect(salaryOa(g, 12)).toBeLessThan(salaryOa(g, 0));
-    expect(salaryOa(g, 120)).toBe(0);
+    expect(salaryOa(g, 132)).toBe(0);
     expect(salaryOa({ ...g, age:57 }, 3)).toBe(estimatedOa(6000, 57, 2027));
     expect(salaryOa({ ...g, cpf_eligible: false })).toBe(0);
     const inputs = { ...DEFAULT_INPUTS, residency: "citizen" as const, cpf_balance: 100000, cpf_monthly: 9999, guidance: { ...g, tenure: "freehold" as const } };

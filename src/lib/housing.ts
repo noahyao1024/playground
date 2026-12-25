@@ -150,6 +150,21 @@ export function hdbTowns(data: MarketData, flatType?: string): string[] {
   return [...towns].sort();
 }
 
+/** What a home costs to buy and to rent: HDB's medians and index, URA's indices. */
+const HOME_SERIES: readonly Series[] = ["hdb_resale", "hdb_rent", "hdb_rpi", "ura_ppi", "ura_rri"];
+
+/** The quarter home prices and rents are all known to: each source publishes in
+ *  its own time, so the last of the one furthest behind. SORA, yields and
+ *  consumer prices come monthly, and would always say the quarter now running. */
+export function homeFiguresTo(data: MarketData): string | null {
+  const newest = new Map<Series, number>();
+  for (const s of data.series) {
+    const last = HOME_SERIES.includes(s.series) ? latestPoint(s) : null;
+    if (last) newest.set(s.series, Math.max(newest.get(s.series) ?? 0, quarterNumber(last.quarter)));
+  }
+  return newest.size ? quarterFromNumber(Math.min(...newest.values())) : null;
+}
+
 export type TownRow = {
   town: string;
   /** The quarter the price and rent are both from: the latest with both. */
@@ -317,6 +332,10 @@ export type ScenarioInputs = {
   property?: HousingProperty;
 };
 
+/** A month of S&CC on a flat, or of a condo's maintenance: what each kind of
+ *  home is taken to pay until its own is given. */
+export const MAINTENANCE: Record<HomeKind, number> = { hdb: 90, private: 350 };
+
 export const DEFAULT_INPUTS: ScenarioInputs = {
   residency: "pr",
   nth: 1,
@@ -332,7 +351,7 @@ export const DEFAULT_INPUTS: ScenarioInputs = {
   spread: 0.7,
   buy_costs: 5_000,
   renovation: 30_000,
-  maintenance: 90,
+  maintenance: MAINTENANCE.hdb,
   upkeep: 1_000,
   cost_growth: 2.5,
   annual_value: 30_000,
@@ -434,6 +453,12 @@ export function comparisonReady(i: ScenarioInputs): boolean {
   if (g.cpf_mode === "salary" && (!g.cpf_eligible || i.residency === "foreigner" || g.salary === null || g.age === null || g.retirement_age < g.age)) return false;
   if (g.cpf_mode === "salary" && i.residency === "pr" && g.cpf_rules === CPF_PR_RULES && !g.pr_since) return false;
   return true;
+}
+
+/** The inputs for a home of another kind: its maintenance goes with it, unless
+ *  a figure of the owner's own is there. */
+export function ofKind(inputs: ScenarioInputs, kind: HomeKind): ScenarioInputs {
+  return { ...inputs, kind, maintenance: inputs.maintenance === MAINTENANCE[inputs.kind] ? MAINTENANCE[kind] : inputs.maintenance };
 }
 
 /** Inputs as kept somewhere they may have gone stale -- a scenario saved under
@@ -633,8 +658,8 @@ export function bankRateChanges(i: ScenarioInputs, sora: number[], loanMonths: n
  *
  *  Both start with the same money. The buyer pays the down payment, the
  *  stamp duties, the fees and the renovation, CPF first where CPF may pay --
- *  the down payment past the cash a bank loan wants, and BSD -- and the rest
- *  in cash; the renter invests that cash instead. Each month both have the
+ *  the down payment past the cash a bank loan wants, and the stamp duties --
+ *  and the rest in cash; the renter invests that cash instead. Each month both have the
  *  same to spend, the dearer choice's outgoings: the other invests what it
  *  saves. CPF contributions pay the buyer's instalments first; the renter's
  *  stay in the account, as rent cannot be paid from it.
@@ -660,7 +685,7 @@ export function rentOrBuy(inputs: ScenarioInputs, economy?: Economy): Projection
   const cashDown = i.loan_type === "bank" && loan > 0 ? Math.min(downPayment, round(i.price * bankFinancing(i).minimum_cash_percent / 100)) : 0;
   let cpfBuy = i.cpf_balance;
   const cpfLimit = i.guidance ? cpfHousingLimit(i.guidance, i.price) : Infinity;
-  const fromCpf = Math.min(cpfBuy, downPayment - cashDown + bsd, cpfLimit);
+  const fromCpf = Math.min(cpfBuy, downPayment - cashDown + bsd + absd, cpfLimit);
   let cpfPrincipalUsed = fromCpf;
   cpfBuy -= fromCpf;
   const upfrontTotal = downPayment + bsd + absd + i.buy_costs + i.renovation;
@@ -839,6 +864,10 @@ export function rentOrBuy(inputs: ScenarioInputs, economy?: Economy): Projection
 export function notesOn(i: ScenarioInputs): string[] {
   const notes: string[] = [];
   if (i.guidance?.tenure === "leasehold") notes.push(`地契按起始年份估算，价值采用 ${i.guidance.lease_discount_rate ?? 3}% 年折现的居住权衰减假设（可调整，不是官方估值）；到期价值为零，随后计入替代租金，不假设续期或集体出售。`);
+  if (i.guidance?.tenure === "unknown") notes.push(i.kind === "hdb"
+    ? "地契未填写，没有计入租约折损，结果偏向买房。组屋都是 99 年地契：请选择“有期限地契”并填写起始年份。"
+    : "地契未填写，没有计入租约折损；若不是永久地契，结果偏向买房。请核实地契后填写。");
+  if (i.kind === "private" && i.maintenance === MAINTENANCE.hdb) notes.push(`物业费是组屋的默认值 S$${MAINTENANCE.hdb}/月；私人住宅通常高得多，请填写实际金额。`);
   if (i.loan_type === "bank" && i.loan_share > 0) {
     const f = bankFinancing(i);
     notes.push(`银行贷款按 ${f.outstanding_loans} 笔现有房贷估算：LTV 上限 ${f.max_ltv}%，最低现金首付 ${f.minimum_cash_percent}%。${f.age_assumption === "bank_assessed" ? "采用填入的银行评估年龄。" : f.borrower_age === null ? "年龄未知，暂按较保守档；填写借款年龄后核对。" : "暂按 CPF 年龄为单一借款人年龄，联名购房请填写银行评估年龄。"}`);
@@ -851,6 +880,7 @@ export function notesOn(i: ScenarioInputs): string[] {
   if (i.guidance && i.guidance.cpf_mode !== "none" && cpfHousingLimit(i.guidance, i.price) === 0) notes.push("CPF 买房额度未核实或剩余地契不足：暂按现金付款。请用 CPF 官方计算器确认额度后填写。");
   if (i.kind === "hdb" && i.residency === "foreigner") notes.push("Foreigners cannot buy HDB flats; the figures go ahead as though they could.");
   if (i.kind === "hdb" && i.residency === "pr") notes.push("A PR household buys HDB flats on the resale market only, and only after three years as PRs.");
+  if (i.kind === "hdb" && i.loan_type === "hdb" && i.loan_share > 0 && i.residency === "pr") notes.push("HDB 只贷款给至少有一位公民的买方：PR 家庭需向银行贷款，房价至少 5% 须付现金。");
   if (i.kind === "hdb" && i.years < 5) notes.push("An HDB flat cannot be sold within its five-year minimum occupation period.");
   if (i.kind === "private" && i.loan_type === "hdb") notes.push("HDB lends only for HDB flats.");
   if (i.loan_share > 75) notes.push("Neither HDB nor the banks lend more than 75% of the price on a first loan.");

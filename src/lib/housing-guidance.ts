@@ -91,17 +91,21 @@ export function leaseFactor(g: HousingGuidance | undefined, month: number): numb
   const rate = Math.log1p((g?.lease_discount_rate ?? 3) / 100);
   return rate === 0 ? remaining / left : -Math.expm1(-rate * remaining) / -Math.expm1(-rate * left);
 }
+/** The Ordinary Account's share of a month's contributions. A band ends with the
+ *  month of its birthday -- "35 and below" with the 35th -- so a completed age
+ *  of 35 is already in the next.
+ *  https://www.cpf.gov.sg/service/article/how-are-my-cpf-contributions-allocated-to-my-cpf-accounts */
 export function estimatedOa(salary: number, age: number, year = 2026, prYear: 1 | 2 | 3 = 3): number {
   const wages = Math.min(8000, Math.max(0, salary));
   if (wages <= 50) return 0;
   const future = year >= 2027;
-  const fullBands = age <= 55 ? [0.17, 0.20] : age <= 60 ? (future ? [0.165,0.19] : [0.16,0.18]) : age <= 65 ? (future ? [0.13,0.13] : [0.125,0.125]) : age <= 70 ? [0.09,0.075] : [0.075,0.05];
+  const fullBands = age < 55 ? [0.17, 0.20] : age < 60 ? (future ? [0.165,0.19] : [0.16,0.18]) : age < 65 ? (future ? [0.13,0.13] : [0.125,0.125]) : age < 70 ? [0.09,0.075] : [0.075,0.05];
   // Published G/G rates are unchanged in 2027. Full rates still depend on age/year.
-  const bands = prYear === 1 ? (age <= 60 ? [0.04,0.05] : [0.035,0.05])
-    : prYear === 2 ? (age <= 55 ? [0.09,0.15] : age <= 60 ? [0.06,0.125] : age <= 65 ? [0.035,0.075] : [0.035,0.05]) : fullBands;
+  const bands = prYear === 1 ? (age < 60 ? [0.04,0.05] : [0.035,0.05])
+    : prYear === 2 ? (age < 55 ? [0.09,0.15] : age < 60 ? [0.06,0.125] : age < 65 ? [0.035,0.075] : [0.035,0.05]) : fullBands;
   const employee = wages <= 500 ? 0 : wages <= 750 ? bands[1] * 3 * (wages - 500) : wages * bands[1];
   const total = Math.round(wages * bands[0] + employee);
-  const allocation = age <= 35 ? [0.1621,0.2162] : age <= 45 ? [0.1891,0.2432] : age <= 50 ? [0.2162,0.2702] : age <= 55 ? [0.3108,0.2837] : age <= 60 ? (future ? [0.3661,0.2957] : [0.3382,0.3088]) : age <= 65 ? (future ? [0.4615,0.4038] : [0.44,0.42]) : age <= 70 ? [0.303,0.6363] : [0.08,0.84];
+  const allocation = age < 35 ? [0.1621,0.2162] : age < 45 ? [0.1891,0.2432] : age < 50 ? [0.2162,0.2702] : age < 55 ? [0.3108,0.2837] : age < 60 ? (future ? [0.3661,0.2957] : [0.3382,0.3088]) : age < 65 ? (future ? [0.4615,0.4038] : [0.44,0.42]) : age < 70 ? [0.303,0.6363] : [0.08,0.84];
   // MA and SA/RA rounded to cents; OA receives the remainder.
   return Math.round(total * 100 - Math.round(total * allocation[0] * 100) - Math.round(total * allocation[1] * 100)) / 100;
 }

@@ -1,10 +1,9 @@
 "use client";
 
 import { GuidedInputs } from "./guided-inputs";
-import { CPF_PR_RULES, newGuidance } from "@/lib/housing-guidance";
 import { comparisonInputs, resolveComparison } from "@/lib/housing-comparison";
 import { chanceRows, costRows, futureRows, soraRows, wealthRows } from "@/lib/housing-charts";
-import { dayInSG } from "@/lib/dates";
+import { NEW_DRAFT, isEstimated, withAuto, withChanges, withNumber, type Draft, type NumberKey } from "@/lib/housing-draft";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Save, Trash2 } from "lucide-react";
@@ -17,7 +16,7 @@ import { Segmented } from "@/components/finance/segmented";
 import type { Confirmation } from "@/components/finance/confirm-dialog";
 import { compactMoney, money } from "@/lib/finance-format";
 import {
-  ABSD_RATES, DEFAULT_INPUTS, ESTIMATED, HOME_KINDS, LOAN_TYPES, PRIVATE_MARKETS, PRIVATE_SEGMENTS, RESIDENCIES, RESIDENCY_LABELS, comparisonReady, inTodaysMoney,
+  ABSD_RATES, ESTIMATED, HOME_KINDS, LOAN_TYPES, PRIVATE_MARKETS, PRIVATE_SEGMENTS, RESIDENCIES, RESIDENCY_LABELS, comparisonReady, inTodaysMoney,
   quarterLabel, quarterYear, withinLimits,
   type Estimated, type HomeKind, type LoanType, type MarketData, type OwningMonth, type Projection, type Residency, type ScenarioInputs,
 } from "@/lib/housing";
@@ -34,13 +33,6 @@ import { useSimulation } from "./use-simulation";
 import { PropertyInputs } from "./property-inputs";
 import { PkDetails } from "./pk-details";
 import type { Project } from "@/lib/housing-projects";
-
-/** What is being worked on: a kept scenario, by id, or a new one. */
-export type Draft = { id: string | null; name: string; inputs: ScenarioInputs };
-/** A new comparison leaves every input it can to the market's live estimates. */
-export const NEW_DRAFT: Draft = { id: null, name: "", inputs: { ...DEFAULT_INPUTS, auto: [...ESTIMATED], price: NaN, rent: NaN, guidance: newGuidance(dayInSG(new Date())) } };
-
-type NumberKey = { [K in keyof ScenarioInputs]: ScenarioInputs[K] extends number ? K : never }[keyof ScenarioInputs] & string;
 
 /** Each number's label, unit and step. */
 const FIELDS: Partial<Record<NumberKey, { label: string; unit: string; step?: number }>> = {
@@ -67,8 +59,6 @@ const FIELDS: Partial<Record<NumberKey, { label: string; unit: string; step?: nu
   cpf_monthly: { label: "OA 月缴款", unit: "S$/月", step: 100 },
   cpf_rate: { label: "OA 年利率", unit: "%/年", step: 0.1 },
 };
-
-const isEstimated = (key: string): key is Estimated => (ESTIMATED as readonly string[]).includes(key);
 
 /** The estimates, as the assumptions name them. */
 const ESTIMATE_LABELS: Record<Estimated, string> = {
@@ -134,31 +124,21 @@ export function RentOrBuy({ draft, setDraft, market, scenarios, onSaved, onDelet
   const kept = scenarios.find((s) => s.id === draft.id) ?? null;
   const changed = !kept || kept.name !== draft.name.trim() || JSON.stringify(kept.inputs) !== JSON.stringify(inputs);
 
-  const set = (next: Partial<ScenarioInputs>) => setDraft((d) => {
-    const merged = { ...d.inputs, ...next };
-    if (merged.property) {
-      const property = { ...merged.property };
-      if (next.price !== undefined && next.price !== d.inputs.price && property.price_source?.amount !== next.price) property.price_source = null;
-      if (next.rent !== undefined && next.rent !== d.inputs.rent && property.rent_source?.amount !== next.rent) property.rent_source = null;
-      merged.property = property;
-    }
-    if (merged.guidance && (["residency", "nth", "kind"] as const).some(k => next[k] !== undefined && next[k] !== d.inputs[k])) merged.guidance = { ...merged.guidance, confirmed: false };
-    if (next.residency === "pr" && next.residency !== d.inputs.residency && merged.guidance?.cpf_mode === "salary") merged.guidance = { ...merged.guidance, cpf_rules:CPF_PR_RULES, cpf_scheme:"graduated" };
-    // HDB lends for HDB flats only.
-    if (merged.kind === "private" && merged.loan_type === "hdb") merged.loan_type = "bank";
-    return { ...d, inputs: merged };
-  });
+  const set = (next: Partial<ScenarioInputs>) => setDraft((d) => ({ ...d, inputs: withChanges(d.inputs, next) }));
   /** Hands an input to the market's estimate, or takes it back. */
-  const setAuto = (key: Estimated, on: boolean) => setDraft((d) => ({
-    ...d,
-    inputs: { ...d.inputs, auto: ESTIMATED.filter((k) => (k === key ? on : d.inputs.auto.includes(k))) },
-  }));
-  /** A number typed: the owner's own from then on. Emptied, an input the
-   *  market can set goes back to its estimate. */
-  const setNumber = (key: NumberKey, value: number) => {
-    if (isEstimated(key) && Number.isNaN(value)) setAuto(key, true);
-    else setDraft((d) => ({ ...d, inputs: { ...d.inputs, [key]: value, ...(key === "annual_value" && d.inputs.guidance ? { guidance: { ...d.inputs.guidance, annual_value_auto: false } } : {}), auto: d.inputs.auto.filter((k) => k !== key) } }));
-  };
+  const setAuto = (key: Estimated, on: boolean) => setDraft((d) => ({ ...d, inputs: withAuto(d.inputs, key, on) }));
+  const setNumber = (key: NumberKey, value: number) => setDraft((d) => ({ ...d, inputs: withNumber(d.inputs, key, value) }));
+
+  /** Opens a kept comparison, or starts a new one from what is here. */
+  function choose(id: string | null) {
+    const s = scenarios.find((x) => x.id === id);
+    if (!s) { setDraft((d) => ({ id: null, name: "", inputs: d.inputs })); return; }
+    // What was here and never kept goes once another is opened: it can be had back.
+    const before = draft;
+    const typedOver = kept ? changed : JSON.stringify(inputs) !== JSON.stringify(NEW_DRAFT.inputs);
+    setDraft(() => ({ id: s.id, name: s.name, inputs: s.inputs }));
+    if (typedOver) toast(`Opened ${s.name}. The comparison before it was not saved`, { action: { label: "Undo", onClick: () => setDraft(() => before) } });
+  }
 
   async function save(asNew: boolean) {
     if (!ready) { toast.error("请完成必填项、身份确认及 CPF 资格确认。"); return; }
@@ -237,10 +217,7 @@ export function RentOrBuy({ draft, setDraft, market, scenarios, onSaved, onDelet
           <div className="space-y-3">
             <Select
               value={draft.id ?? "new"}
-              onValueChange={(v) => {
-                const s = scenarios.find((x) => x.id === v);
-                setDraft(() => (s ? { id: s.id, name: s.name, inputs: s.inputs } : { ...NEW_DRAFT, inputs: draft.inputs }));
-              }}
+              onValueChange={choose}
             >
               <SelectTrigger aria-label="Saved comparisons" className="h-9 w-full">
                 <SelectValue>{(v: string | null) => scenarios.find((s) => s.id === v)?.name ?? "New comparison"}</SelectValue>
@@ -383,7 +360,7 @@ function StressPicker({ value, onChange, bank }: { value: Stress; onChange: (str
 
 /** A month of owning taken apart, for a year chosen: what goes out, what of it
  *  is principal and stays yours, and what is truly a cost -- against the rent. */
-function MonthTakenApart({ inputs, months, ticks, stress }: { inputs: ScenarioInputs; months: OwningMonth[]; ticks: number[]; stress: Stress }) {
+function MonthTakenApart({ inputs, months, ticks, stress, byCpf }: { inputs: ScenarioInputs; months: OwningMonth[]; ticks: number[]; stress: Stress; byCpf: boolean }) {
   const [chosen, setChosen] = useState(1);
   const year = Math.min(Math.max(1, chosen), months.length);
   const m = months[year - 1];
@@ -396,7 +373,7 @@ function MonthTakenApart({ inputs, months, ticks, stress }: { inputs: ScenarioIn
     { label: "Stamp duties, fees, renovation, selling", note: `paid once, spread over ${inputs.years} years`, value: m.one_off },
     {
       label: "Opportunity cost",
-      note: `the money in the home, had it been invested at ${rateText(inputs.invest_return)}${inputs.cpf_balance + inputs.cpf_monthly > 0 ? ` (CPF's at ${rateText(inputs.cpf_rate)})` : ""}`,
+      note: `the money in the home, had it been invested at ${rateText(inputs.invest_return)}${byCpf ? ` (CPF's at ${rateText(inputs.cpf_rate)})` : ""}`,
       value: m.opportunity,
     },
     {
@@ -730,7 +707,7 @@ function Results({ typed, inputs, result, estimates, model, market, simulation, 
 
   return (
     <div className="min-w-0 space-y-4">
-      <Card title="先看实际需要准备的钱"><p className="text-sm">购房时需要现金 {money(upfront.from_cash, "sgd")}，使用现有 OA {money(upfront.from_cpf, "sgd")}；第一年月均支出（含 CPF）{money(first.paid, "sgd")}，其中房贷 {money(result.instalment, "sgd")}/月。</p><p className="mt-2 text-xs text-muted-foreground">这是成本和净资产比较，不是贷款获批或负担能力结论；TDSR / MSR、年龄、已有债务和联名购房资格需另核实。</p></Card>
+      <Card title="先看实际需要准备的钱"><p className="text-sm">购房时需要现金 {money(upfront.from_cash, "sgd")}，使用现有 OA {money(upfront.from_cpf, "sgd")}；第一年月均支出（含 CPF）{money(first.paid, "sgd")}，其中房贷 {money(result.instalment, "sgd")}/月。</p>{upfront.from_cpf > 0 && <p className="mt-2 text-xs text-muted-foreground">若用 CPF 付印花税，通常须先用现金垫付 {money(upfront.bsd + upfront.absd, "sgd")}，之后再报销。</p>}<p className="mt-2 text-xs text-muted-foreground">这是成本和净资产比较，不是贷款获批或负担能力结论；TDSR / MSR、年龄、已有债务和联名购房资格需另核实。</p></Card>
       <StressPicker value={stress} onChange={onStress} bank={inputs.loan_type === "bank"} />
 
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-3">
@@ -789,7 +766,7 @@ function Results({ typed, inputs, result, estimates, model, market, simulation, 
 
       <Futures result={result} simulation={simulation} drawing={drawing} model={model} ticks={ticks} />
 
-      <MonthTakenApart inputs={inputs} months={result.monthly} ticks={ticks.filter((t) => t > 0)} stress={stress} />
+      <MonthTakenApart inputs={inputs} months={result.monthly} ticks={ticks.filter((t) => t > 0)} stress={stress} byCpf={last.cumulative.buy_cpf_paid > 0} />
 
       <Assumptions typed={typed} inputs={inputs} estimates={estimates} model={model} market={market} simulation={drawing ? null : simulation} stress={stress} onAuto={onAuto} />
 
