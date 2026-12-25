@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { loanSchedule } from "@/lib/finance";
 import {
   DEFAULT_INPUTS, InputError, MAINTENANCE, additionalBuyerStampDuty, buyerStampDuty, changeOver, clampInputs, grossYield, hdbTowns, homeFiguresTo, inputsFromMarket, latestPoint,
-  nextQuarter, notesOn, ownerOccupierTax, paired, parseInputs, pointsOf, quarterLabel, quarterNumber, quarterOfDay, quarterStart, quarterYear, readInputs,
+  nextQuarter, notesOn, ownerOccupierTax, paired, parseInputs, pointsOf, quarterLabel, quarterNumber, quarterOfDay, quarterStart, quarterYear, readInputs, roughAnnualValue,
   bankRateChanges, rentOrBuy, sellerStampDuty, steadyEconomy, townLabel, townTable, valueIn, withinLimits, yearlyGrowth,
   type Economy, type MarketData, type MarketSeries, type ScenarioInputs,
 } from "@/lib/housing";
@@ -102,7 +102,8 @@ describe("the market's figures", () => {
       kind: "hdb",
       price: 600_000,
       rent: 3_000,
-      annual_value: 36_000,
+      // The rent less a flat's S$90 of S&CC, which IRAS leaves out.
+      annual_value: 34_920,
       // 400,000 to 600,000 over ten years, and 2,000 to 3,000.
       growth: 4.1,
       rent_growth: 4.1,
@@ -110,7 +111,7 @@ describe("the market's figures", () => {
     // Clementi's own series are too short for ten years: HDB's index stands in
     // for the price, and the rent's growth is left alone.
     expect(inputsFromMarket(market, { kind: "hdb", town: "CLEMENTI", flatType: "4-room" })).toEqual({
-      kind: "hdb", price: 610_000, rent: 2_900, annual_value: 34_800, growth: 7.2,
+      kind: "hdb", price: 610_000, rent: 2_900, annual_value: 33_720, growth: 7.2,
     });
     expect(inputsFromMarket(market, { kind: "private", area: "OCR", segment: "non-landed" })).toEqual({
       // 100 to 300 and 100 to 180 over ten years.
@@ -435,9 +436,30 @@ describe("a month of owning, taken apart", () => {
   });
 });
 
+describe("roughAnnualValue", () => {
+  it("is a year's rent without the maintenance in it, within what an annual value may be", () => {
+    expect(roughAnnualValue({ rent: 5_000, maintenance: 350 })).toBe(55_800);
+    expect(roughAnnualValue({ rent: 300, maintenance: 350 })).toBe(0);
+    expect(roughAnnualValue({ rent: 1_000_000, maintenance: 0 })).toBe(10_000_000);
+  });
+
+  it("is what every comparison that asks for it is taxed on", () => {
+    const i = { ...DEFAULT_INPUTS, residency: "citizen" as const, rent: 9_000, maintenance: 500, guidance: newGuidance("2026-10-05") };
+    const at = (annual_value: number) => ({ ...i, annual_value, guidance: { ...i.guidance, annual_value_auto: false } });
+    expect(rentOrBuy(i)).toEqual(rentOrBuy(at(102_000)));
+    expect(rentOrBuy(i).years[1].own_monthly).toBeLessThan(rentOrBuy(at(108_000)).years[1].own_monthly);
+  });
+});
+
 describe("notesOn", () => {
+  it("says so when renting is taken to cost the rent and nothing else", () => {
+    const says = (rent_costs: number) => notesOn({ ...DEFAULT_INPUTS, residency: "citizen", rent_costs }).filter((n) => n.includes("租房只计月租"));
+    expect(says(0)).toHaveLength(1);
+    expect(says(240)).toEqual([]);
+  });
+
   it("says what the rules may not allow, and refuses nothing", () => {
-    expect(notesOn({ ...DEFAULT_INPUTS, residency: "citizen" })).toEqual([]);
+    expect(notesOn({ ...DEFAULT_INPUTS, residency: "citizen", rent_costs: 240 })).toEqual([]);
     expect(notesOn({ ...DEFAULT_INPUTS, residency: "foreigner" }).join(" ")).toMatch(/Foreigners cannot buy HDB flats/);
     expect(notesOn({ ...DEFAULT_INPUTS, residency: "pr" }).join(" ")).toMatch(/resale market only/);
     expect(notesOn({ ...DEFAULT_INPUTS, residency: "citizen", years: 3 }).join(" ")).toMatch(/minimum occupation period/);

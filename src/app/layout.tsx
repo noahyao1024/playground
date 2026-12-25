@@ -4,8 +4,8 @@ import { Geist, Geist_Mono } from "next/font/google";
 import { ThemeProvider } from "@/components/theme-provider";
 import { SessionProvider } from "@/components/session-provider";
 import { Navbar } from "@/components/navbar";
+import { Toaster } from "@/components/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { Toaster } from "sonner";
 import "./globals.css";
 
 const geist = Geist({
@@ -62,7 +62,7 @@ export default function RootLayout({
                     </div>
                   </div>
                 </footer>
-                <Toaster richColors position="bottom-right" />
+                <Toaster />
               </div>
             </TooltipProvider>
           </ThemeProvider>

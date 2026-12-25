@@ -87,11 +87,15 @@ describe("a development's figures", () => {
     expect(big.band).toEqual({ low: 1_400, high: 1_500 });
   });
 
-  it("counts a sale of several units at its price each", () => {
-    const rows = byBand({ sales: [sale("2026-08-01", 3_000_000, 1_500, { units: 2 })], rents: [] });
-    expect(rows[0].prices!.p50).toBe(1_500_000);
-    expect(rows[0].psf!.p50).toBeCloseTo(2_000, 9);
-    expect(psfOf(sale("2026-08-01", 1_000_000, 1_000))).toBeCloseTo(1_000, 9);
+  it("leaves several homes sold in one deal out of the sizes: the area given is all of theirs", () => {
+    const both = sale("2026-08-01", 3_000_000, 1_500, { units: 2 });
+    expect(byBand({ sales: [both], rents: [] })).toEqual([]);
+    const rows = byBand({ sales: [both, sale("2026-08-01", 2_000_000, 1_480)], rents: [] });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].prices).toMatchObject({ count: 1, p50: 2_000_000 });
+    // What a square foot cost is right whatever was sold together: the quarters count it.
+    expect(psfOf(both)).toBeCloseTo(2_000, 9);
+    expect(byQuarter({ sales: [both], rents: [] }).at(-1)!.psf).toMatchObject({ count: 1 });
   });
 
   it("sums the latest year's leases up by bedrooms, those not saying last", () => {

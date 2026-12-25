@@ -246,7 +246,8 @@ are public too, so print the *shape* of a secret when diagnosing one, never the 
   Linking applies region/lease only on the page's explicit selection and invalidates
   confirmation, retaining actual prices, verified AV and manual growth. API analysis
   never silently changes those inputs from property metadata or a scenario name.
-  Comparable sales exclude bulk deals and match area; rentals also match known rooms.
+  Comparable sales exclude bulk deals, whose area is all the homes' together, and match area,
+  as the sizes on the Market tab do; rentals also match known rooms.
   URA has no sale room count or bathroom data: say which dimensions are unverified.
   `property_context` shares this logic with the page. Quote amount/context mismatches
   must be reported, and refreshes retain adopted snapshots.
@@ -386,7 +387,10 @@ are public too, so print the *shape* of a secret when diagnosing one, never the 
   reach it, not the components. Another kind of home takes its own maintenance (`MAINTENANCE`)
   while the old one's default stands. A home chosen on the Market tab starts a new comparison,
   so that saving it cannot write over the one that was open, and a private market, which has no
-  price, leaves price and rent blank: `clampInputs` would fill in an HDB flat's. CPF's age bands
+  price, leaves price and rent blank: `clampInputs` would fill in an HDB flat's. "New comparison"
+  (`newFrom`) keeps the open one's buyer, loan and costs, and nothing of its home. The annual value
+  worked out for a comparison is `roughAnnualValue`: the rent less the maintenance, which IRAS
+  leaves out, times twelve. CPF's age bands
   end with the month of a birthday, so a completed age is compared with `<`. CPF may pay the
   down payment past a bank's minimum cash, and both stamp duties.
   Private developments the owner follows are read from URA's Data Service (`src/lib/ura.ts`)

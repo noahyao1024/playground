@@ -67,7 +67,7 @@ as finance's, although the market figures themselves are public data.
 Housing's guided comparison starts with an asking/negotiated price and a comparable
 whole-home monthly rent, then explicitly confirms residency, property count and
 home kind. Fees, loan terms and growth estimates remain editable in advanced
-settings. AV defaults to rent × 12 as a clearly labeled rough proxy (capped at
+settings. AV defaults to (rent − maintenance) × 12 as a clearly labeled rough proxy (capped at
 S$10 million); a verified IRAS annual value overrides it. Renovation has explicit
 zero/simple/more templates, each editable. These are cost comparisons, not mortgage approval or affordability checks.
 

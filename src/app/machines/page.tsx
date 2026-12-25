@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useCallback, useSyncExternalStore } from "react";
-import { getMachines, saveMachines, genId, type Machine } from "@/lib/store";
+import { toast } from "sonner";
+import { getMachines, saveMachines, genId, withMachineBack, type Machine } from "@/lib/store";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -83,32 +84,32 @@ function MachineForm({ form, setForm, onSubmit, submitLabel }: {
   return (
   <div className="grid gap-4 py-4">
     <div className="grid gap-2">
-      <Label>Hostname</Label>
-      <Input value={form.hostname} onChange={(e) => setForm({ ...form, hostname: e.target.value })} placeholder="e.g. srv-prod-01" />
+      <Label htmlFor="machine-hostname">Hostname</Label>
+      <Input id="machine-hostname" value={form.hostname} onChange={(e) => setForm({ ...form, hostname: e.target.value })} placeholder="e.g. srv-prod-01" />
     </div>
     <div className="grid grid-cols-2 gap-4">
       <div className="grid gap-2">
-        <Label>IP Address</Label>
-        <Input value={form.ip} onChange={(e) => setForm({ ...form, ip: e.target.value })} placeholder="e.g. 10.0.1.5" />
+        <Label htmlFor="machine-ip">IP Address</Label>
+        <Input id="machine-ip" value={form.ip} onChange={(e) => setForm({ ...form, ip: e.target.value })} placeholder="e.g. 10.0.1.5" />
       </div>
       <div className="grid gap-2">
-        <Label>OS</Label>
-        <Input value={form.os} onChange={(e) => setForm({ ...form, os: e.target.value })} placeholder="e.g. Ubuntu 22.04" />
+        <Label htmlFor="machine-os">OS</Label>
+        <Input id="machine-os" value={form.os} onChange={(e) => setForm({ ...form, os: e.target.value })} placeholder="e.g. Ubuntu 22.04" />
       </div>
     </div>
     <div className="grid gap-2">
-      <Label>Specs</Label>
-      <Input value={form.specs} onChange={(e) => setForm({ ...form, specs: e.target.value })} placeholder="e.g. 64GB RAM, 1TB SSD, 16 cores" />
+      <Label htmlFor="machine-specs">Specs</Label>
+      <Input id="machine-specs" value={form.specs} onChange={(e) => setForm({ ...form, specs: e.target.value })} placeholder="e.g. 64GB RAM, 1TB SSD, 16 cores" />
     </div>
     <div className="grid grid-cols-2 gap-4">
       <div className="grid gap-2">
-        <Label>Location</Label>
-        <Input value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} placeholder="e.g. SG DC-1" />
+        <Label htmlFor="machine-location">Location</Label>
+        <Input id="machine-location" value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} placeholder="e.g. SG DC-1" />
       </div>
       <div className="grid gap-2">
-        <Label>Status</Label>
+        <Label htmlFor="machine-status">Status</Label>
         <Select value={form.status} onValueChange={(v) => setForm({ ...form, status: v as Machine["status"] })}>
-          <SelectTrigger><SelectValue /></SelectTrigger>
+          <SelectTrigger id="machine-status"><SelectValue /></SelectTrigger>
           <SelectContent>
             {STATUS_OPTIONS.map((s) => (
               <SelectItem key={s} value={s}>{STATUS_LABELS[s]}</SelectItem>
@@ -118,8 +119,8 @@ function MachineForm({ form, setForm, onSubmit, submitLabel }: {
       </div>
     </div>
     <div className="grid gap-2">
-      <Label>Notes</Label>
-      <Input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Additional notes" />
+      <Label htmlFor="machine-notes">Notes</Label>
+      <Input id="machine-notes" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Additional notes" />
     </div>
     <Button onClick={onSubmit}>{submitLabel}</Button>
   </div>
@@ -173,8 +174,12 @@ export default function MachinesPage() {
     setForm(EMPTY_MACHINE);
   }
 
-  function removeMachine(id: string) {
-    save(machines.filter((m) => m.id !== id));
+  /** The list is kept in this browser and nowhere else: one deleted by a slip of
+   *  the finger can be put back where it was, among whatever is there by then. */
+  function removeMachine(machine: Machine) {
+    const place = machines.indexOf(machine);
+    save(machines.filter((m) => m.id !== machine.id));
+    toast(`Deleted ${machine.hostname}`, { action: { label: "Undo", onClick: () => save(withMachineBack(machinesSnapshot(), machine, place)) } });
   }
 
   function openEdit(machine: Machine) {
@@ -198,10 +203,8 @@ export default function MachinesPage() {
           <p className="text-sm text-muted-foreground">Track machine deliveries from order to deployment</p>
         </div>
         <Dialog open={addOpen} onOpenChange={(open) => { setAddOpen(open); if (!open) setForm(EMPTY_MACHINE); }}>
-          <DialogTrigger>
-            <Button size="sm">
-              <Plus className="mr-1 h-4 w-4" /> Add Machine
-            </Button>
+          <DialogTrigger render={<Button size="sm" />}>
+            <Plus className="mr-1 h-4 w-4" /> Add Machine
           </DialogTrigger>
           <DialogContent>
             <DialogHeader>
@@ -249,10 +252,10 @@ export default function MachinesPage() {
                   </div>
                   <div className="flex items-center gap-1">
                     <Badge className={STATUS_COLORS[machine.status]}>{STATUS_LABELS[machine.status]}</Badge>
-                    <Button variant="ghost" size="icon" onClick={() => openEdit(machine)}>
+                    <Button variant="ghost" size="icon" aria-label={`Edit ${machine.hostname}`} onClick={() => openEdit(machine)}>
                       <Edit2 className="h-4 w-4" />
                     </Button>
-                    <Button variant="ghost" size="icon" onClick={() => removeMachine(machine.id)}>
+                    <Button variant="ghost" size="icon" aria-label={`Delete ${machine.hostname}`} onClick={() => removeMachine(machine)}>
                       <Trash2 className="h-4 w-4 text-destructive" />
                     </Button>
                   </div>

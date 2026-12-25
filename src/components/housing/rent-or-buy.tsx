@@ -3,7 +3,7 @@
 import { GuidedInputs } from "./guided-inputs";
 import { comparisonInputs, resolveComparison } from "@/lib/housing-comparison";
 import { chanceRows, costRows, futureRows, soraRows, wealthRows } from "@/lib/housing-charts";
-import { NEW_DRAFT, isEstimated, withAuto, withChanges, withNumber, type Draft, type NumberKey } from "@/lib/housing-draft";
+import { NEW_DRAFT, isEstimated, newFrom, withAuto, withChanges, withNumber, type Draft, type NumberKey } from "@/lib/housing-draft";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Save, Trash2 } from "lucide-react";
@@ -109,6 +109,8 @@ export function RentOrBuy({ draft, setDraft, market, scenarios, onSaved, onDelet
   onRefreshProject?: (name: string) => Promise<void>;
 }) {
   const [saving, setSaving] = useState(false);
+  // What a comparison never kept started as: still that, there is nothing in it to lose.
+  const [started, setStarted] = useState(NEW_DRAFT.inputs);
   const [stress, setStress] = useState<Stress>("none");
   const inputs = draft.inputs;
   const [advanced, setAdvanced] = useState(!draft.inputs.guidance);
@@ -129,15 +131,16 @@ export function RentOrBuy({ draft, setDraft, market, scenarios, onSaved, onDelet
   const setAuto = (key: Estimated, on: boolean) => setDraft((d) => ({ ...d, inputs: withAuto(d.inputs, key, on) }));
   const setNumber = (key: NumberKey, value: number) => setDraft((d) => ({ ...d, inputs: withNumber(d.inputs, key, value) }));
 
-  /** Opens a kept comparison, or starts a new one from what is here. */
+  /** Opens a kept comparison, or starts a new one for the buyer here. */
   function choose(id: string | null) {
     const s = scenarios.find((x) => x.id === id);
-    if (!s) { setDraft((d) => ({ id: null, name: "", inputs: d.inputs })); return; }
     // What was here and never kept goes once another is opened: it can be had back.
     const before = draft;
-    const typedOver = kept ? changed : JSON.stringify(inputs) !== JSON.stringify(NEW_DRAFT.inputs);
-    setDraft(() => ({ id: s.id, name: s.name, inputs: s.inputs }));
-    if (typedOver) toast(`Opened ${s.name}. The comparison before it was not saved`, { action: { label: "Undo", onClick: () => setDraft(() => before) } });
+    const typedOver = kept ? changed : JSON.stringify(inputs) !== JSON.stringify(started);
+    const next = s ? { id: s.id, name: s.name, inputs: s.inputs } : newFrom(before);
+    if (!s) setStarted(next.inputs);
+    setDraft(() => next);
+    if (typedOver) toast(`${s ? `Opened ${s.name}` : "Started a new comparison"}. The one before it was not saved`, { action: { label: "Undo", onClick: () => setDraft(() => before) } });
   }
 
   async function save(asNew: boolean) {
@@ -197,7 +200,7 @@ export function RentOrBuy({ draft, setDraft, market, scenarios, onSaved, onDelet
           aria-invalid={(!auto && !withinLimits(key, inputs[key])) || undefined}
           className={cn("h-9 tabular-nums", auto && "bg-muted/50")}
         />
-        {key === "annual_value" && inputs.guidance && <button type="button" onClick={() => set({ guidance: { ...inputs.guidance!, annual_value_auto: true } })} className="text-[11px] text-muted-foreground underline">{inputs.guidance.annual_value_auto ? "粗估：整套月租 × 12" : "恢复月租 × 12 粗估"}</button>}
+        {key === "annual_value" && inputs.guidance && <button type="button" onClick={() => set({ guidance: { ...inputs.guidance!, annual_value_auto: true } })} className="text-[11px] text-muted-foreground underline">{inputs.guidance.annual_value_auto ? "粗估：（整套月租 − 管理费）× 12" : "恢复按月租粗估"}</button>}
         {estimate && isEstimated(key) && (auto
           ? <p className="text-[11px] text-muted-foreground">自动估算：市场历史数据</p>
           : (
@@ -378,7 +381,7 @@ function MonthTakenApart({ inputs, months, ticks, stress, byCpf }: { inputs: Sce
     },
     {
       label: "The home's rise in value",
-      note: `at ${rateText(inputs.growth)} a year${stress === "prices" ? ", 15% off in year 2" : ""}, set against the costs`,
+      note: `at ${rateText(inputs.growth)} a year${stress === "prices" ? ", 15% off in year 2" : ""}${inputs.guidance?.tenure === "leasehold" ? ", less what the lease loses" : ""}, set against the costs`,
       value: -m.appreciation,
       sign: true,
     },
