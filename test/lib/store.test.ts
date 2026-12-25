@@ -4,6 +4,7 @@ type Call = { url: string; body: { action: string; table: string; id?: string; d
 let sent: Call[];
 let read: string[];
 let asked: Headers[];
+let unreadable: string | null;
 let refuse: (body: Call["body"]) => string | undefined;
 const DETAILS = [{ id: "pm1", cardholder_name: "Ann Lee", expiry_month: 4, expiry_year: 2031 }];
 
@@ -19,6 +20,9 @@ beforeAll(async () => {
     if (init.body == null) {
       read.push(String(url));
       asked.push(new Headers(init.headers));
+      if (unreadable && new URL(String(url), "http://site").pathname.endsWith(`/${unreadable}`)) {
+        return new Response(JSON.stringify({ code: "57014", message: "canceling statement due to statement timeout" }), { status: 500 });
+      }
       const json = String(url).startsWith("/api/data") ? { payment_methods: DETAILS } : [];
       return new Response(JSON.stringify(json), { status: 200, headers: { "Content-Type": "application/json" } });
     }
@@ -37,6 +41,7 @@ beforeEach(() => {
   sent = [];
   read = [];
   asked = [];
+  unreadable = null;
   refuse = () => undefined;
 });
 
@@ -61,6 +66,15 @@ describe("reading cards", () => {
     expect(await store.fetchCardDetails()).toEqual(DETAILS);
     expect(read).toEqual(["/api/data?details=payment_methods"]);
   });
+});
+
+describe("a table that cannot be read", () => {
+  it.each(["services", "subscribers", "subscriptions", "charges", "payment_methods", "wallet_entries"])(
+    "fails the load when it is %s, instead of passing for one with nothing in it", async (table) => {
+      unreadable = table;
+      await expect(store.fetchSubscriptionData()).rejects.toThrow("canceling statement due to statement timeout");
+    },
+  );
 });
 
 describe("saving a card from the form", () => {
