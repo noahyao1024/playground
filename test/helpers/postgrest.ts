@@ -193,7 +193,8 @@ export async function startPostgrest(tables: Record<string, Row[]>, options: Opt
     url: `http://127.0.0.1:${port}`,
     tables,
     requests,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+    // Its connections too: fetch keeps them open for seconds after an answer.
+    close: () => new Promise<void>((resolve) => { server.close(() => resolve()); server.closeAllConnections(); }),
   };
 }
 

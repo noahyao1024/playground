@@ -390,6 +390,28 @@ describe("refreshMarket and readMarket", () => {
     expect(await refreshMarket(client(), { ...quick, fetcher: source.fetcher, now: NOW })).toEqual({ checked: 9, refreshed: 1, points: 3, failures: [], snapshot: "built" });
   });
 
+  it("leaves no old snapshot over new figures when a run stops short of building it, and the next one builds it", async () => {
+    let gone = false;
+    await db.close();
+    db = await startPostgrest({ housing_market: [], housing_sources: [] }, {
+      intercept: (req) => gone && req.table === "housing_snapshot" && req.method === "POST" ? { status: 504, body: { message: "upstream timed out" } } : undefined,
+    });
+    const source = fakeDataGovSg();
+    await refreshMarket(client(), { ...quick, fetcher: source.fetcher, now: NOW });
+    const latest = async () => (await marketOf(client())).series.find((s) => s.series === "hdb_rpi")!.values.at(-1);
+    expect(await latest()).toBe(202.8);
+
+    source.records[RPI][1].index = "205.1";
+    source.updated[RPI] = "2026-10-24T11:00:00+08:00";
+    gone = true;
+    expect(await refreshMarket(client(), { ...quick, fetcher: source.fetcher, now: NOW }))
+      .toMatchObject({ refreshed: 1, failures: [{ dataset: "snapshot", reason: "upstream timed out" }] });
+    expect(await latest()).toBe(205.1);
+    gone = false;
+    expect(await refreshMarket(client(), { ...quick, fetcher: source.fetcher, now: NOW })).toMatchObject({ refreshed: 0, failures: [], snapshot: "built" });
+    expect(await latest()).toBe(205.1);
+  });
+
   it("reads one dataset after another, its requests for records spaced to the rate limit -- never a burst of six", async () => {
     const source = fakeDataGovSg();
     await refreshMarket(client(), { fetcher: source.fetcher, now: NOW, spacing: 40, backoff: 0, apiKey: null });

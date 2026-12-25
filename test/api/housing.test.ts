@@ -34,6 +34,9 @@ let catalogue: number | string;
 let asked: string[];
 
 beforeEach(async () => {
+  // Yahoo, below, has September 2026 and no later: a day when that quarter is the
+  // last one closed. By the real clock this file would fail from January 2027.
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-10-05T06:00:00Z") });
   session.current = OWNER;
   db = await startPostgrest({
     housing_market: [],
@@ -92,6 +95,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   await db.close();

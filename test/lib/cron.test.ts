@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWTVerifyGetKey } from "jose";
+import { createLocalJWKSet, createRemoteJWKSet, customFetch, exportJWK, generateKeyPair, SignJWT, type JWTVerifyGetKey } from "jose";
 import { cronRefusal, DAILY_JOBS_CLAIMS, GITHUB_ISSUER, OIDC_AUDIENCE } from "@/lib/cron";
 
 // GitHub's signing key, as far as these tests go, and somebody else's.
@@ -67,6 +67,27 @@ describe("the Daily jobs workflow", () => {
   it("is turned away with a token GitHub did not sign, or one out of date", async () => {
     expect(await verdict(`Bearer ${await token({}, { key: strangerKey })}`)).toBe(401);
     expect(await verdict(`Bearer ${await token({}, { expires: now() - 120 })}`)).toBe(401);
+  });
+});
+
+describe("while GitHub's signing keys cannot be read", () => {
+  const remote = (fetched: () => Promise<Response>) =>
+    createRemoteJWKSet(new URL(`${GITHUB_ISSUER}/.well-known/jwks`), { [customFetch]: fetched });
+  const outages: Record<string, () => Promise<Response>> = {
+    "an error": async () => new Response("", { status: 500 }),
+    "a page": async () => new Response("<!doctype html>"),
+    "no answer": async () => { throw new TypeError("fetch failed"); },
+    "no answer in time": async () => { throw new DOMException("The operation timed out", "TimeoutError"); },
+  };
+
+  it.each(Object.entries(outages))("asks the workflow to come back rather than turning it away: %s", async (_, fetched) => {
+    expect(await verdict(`Bearer ${await token()}`, remote(fetched))).toBe(503);
+  });
+
+  it("lets Vercel Cron in, and refuses what is no token at all, as ever", async () => {
+    const down = remote(outages["no answer"]);
+    expect(await verdict("Bearer cron-secret", down)).toBe("in");
+    expect(await verdict("Bearer wrong", down)).toBe(401);
   });
 });
 

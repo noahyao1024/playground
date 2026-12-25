@@ -92,9 +92,14 @@ are public too, so print the *shape* of a secret when diagnosing one, never the 
   the page's HTML as its first frame, invisible, and the page stays blank until it has run
 - `.github/workflows/daily-jobs.yml` — daily, runs `scripts/daily-jobs.mjs`, which calls
   `/api/cron/bill` on the 1st–3rd in Singapore, and `/api/cron/daily`, `/api/cron/stocks`,
-  `/api/cron/housing` and `/api/cron/projects` every day, and fails the run when a job did not do its work, so GitHub mails the owner. `/api/cron/daily` works out
-  who owes more than `UNPAID_THRESHOLD_CNY` and hands back the mail; the workflow sends it to
-  `ALERT_TO` — the owner, not the people who owe — through the SMTP secrets GitHub holds. The
+  `/api/cron/housing` and `/api/cron/projects` every day, and fails the run when a job did not do
+  its work. `/api/cron/daily` works out who owes more than `UNPAID_THRESHOLD_CNY` and hands back
+  the mail; the workflow adds what failed and why (`mailOf`) and sends it to `ALERT_TO` — the
+  owner, not the people who owe — through the SMTP secrets GitHub holds. GitHub's own word of a
+  failed run goes to whoever last changed the cron line, which may be an agent: don't rely on it.
+  The run waits longer for the site than any route may take (`maxDuration`), so that none is asked
+  again while still at work, and `timeout-minutes` covers every wait: `test/workflows.test.ts`
+  holds the three together, and other people's actions to a commit, not a tag. The
   site has no mail settings and no mail library. The run's log is public: counts and states
   only, never names or amounts; the mail body goes through a file. Schedule here rather than
   on Vercel because Vercel Cron on Hobby neither retries nor tells anyone and keeps an hour of
@@ -291,8 +296,9 @@ are public too, so print the *shape* of a secret when diagnosing one, never the 
   Yahoo's chart endpoint. Yahoo has no catalogue, so the calendar stands in for one: it is
   asked only once a quarter has closed that is not kept, and the quarter still running is
   never kept — the estimates move when a source publishes, monthly at most, not daily. The
-  page reads the market from `housing_snapshot`, one row in one query: `refreshMarket` builds
-  it again only when a figure moved, or when there is none in the shape `SNAPSHOT_VERSION`
+  page reads the market from `housing_snapshot`, one row in one query: `refreshMarket` drops it
+  before a figure is written over, so that a run cut short hides none, and builds it again only
+  when a figure moved, or when there is none in the shape `SNAPSHOT_VERSION`
   names — change `readMarket`'s answer and bump it. Without the table, before its migration,
   the page reads every figure as before. The estimates are live, each with its reason: the home's price growth
   and the investments' at the lower quartile of their ten-year spans (conservative, and the

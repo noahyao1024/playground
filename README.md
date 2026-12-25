@@ -426,11 +426,10 @@ localStorage rather than quietly attaching to production.
 The work happens on the site; what schedules it is split by what each scheduler
 does well. The **Daily jobs** workflow (`.github/workflows/daily-jobs.yml`) runs
 `scripts/daily-jobs.mjs`, which calls the routes and judges the answers, then
-sends the alert through GitHub's SMTP secrets. Each run is on record in the
-Actions tab, and a failed one — no answer, a refusal, a charge skipped, a mail
-that could not go — is mailed to the owner by GitHub. **Vercel Cron**
-(`vercel.json`) runs on time, within the hour on the
-Hobby plan, and never lapses, but it does not retry, tells nobody when a run
+sends the day's mail through GitHub's SMTP secrets: who owes, and which jobs
+failed and why — no answer, a refusal, a charge skipped. Each run is on record in
+the Actions tab. **Vercel Cron** (`vercel.json`) runs on time, within the hour on
+the Hobby plan, and never lapses, but it does not retry, tells nobody when a run
 fails, and keeps an hour of logs.
 
 So each covers the other. GitHub stops scheduling workflows in a public

@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, type ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { startPostgrest, type StandIn } from "../helpers/postgrest";
-import { AUDIENCE, call, isBillingDay, judgeBill, judgeDaily, judgeHousing, judgeProjects, judgeStocks, oidcToken, quote } from "../../scripts/daily-jobs.mjs";
+import { AUDIENCE, call, isBillingDay, judgeBill, judgeDaily, judgeHousing, judgeProjects, judgeStocks, mailOf, oidcToken, quote } from "../../scripts/daily-jobs.mjs";
 
 const exec = promisify(execFile);
 const SCRIPT = resolve("scripts/daily-jobs.mjs");
@@ -31,8 +31,12 @@ let site: StandIn;
 // Per path, the answers in turn; the last one repeats.
 let replies: Record<string, Reply[]>;
 let dir: string;
+// The script while it runs, and the path whose call stops it.
+let running: ChildProcess | undefined;
+let stopAt: string | undefined;
 
 beforeEach(async () => {
+  stopAt = undefined;
   replies = {
     "/api/cron/daily": [{ status: 200, body: alerted }],
     "/api/cron/bill": [{ status: 200, body: billed }],
@@ -44,6 +48,7 @@ beforeEach(async () => {
   };
   site = await startPostgrest({}, {
     other: (req) => {
+      if (req.path === stopAt) running?.kill();
       const queue = replies[req.path];
       if (!queue) return undefined;
       return queue.length > 1 ? queue.shift() : queue[0];
@@ -81,7 +86,9 @@ async function runScript(overrides: Record<string, string | undefined> = {}, arg
   const read = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : "");
   let code = 0, stdout = "";
   try {
-    ({ stdout } = await exec(process.execPath, [SCRIPT, ...args], { env }));
+    const run = exec(process.execPath, [SCRIPT, ...args], { env });
+    running = run.child;
+    ({ stdout } = await run);
   } catch (err) {
     ({ code, stdout } = err as { code: number; stdout: string });
   }
@@ -227,6 +234,23 @@ describe("judgeProjects", () => {
   });
 });
 
+describe("the day's mail", () => {
+  const failed: Array<[string, string]> = [["Housing data", "failed: HTTP 504"], ["Developments", "failed: HTTP 504"]];
+
+  it("is the alert as it came when every job did its work, and none when there is no alert either", () => {
+    expect(mailOf(alerted.mail, [])).toEqual(alerted.mail);
+    expect(mailOf(undefined, [])).toBeNull();
+  });
+
+  it("says which jobs failed and why, and where to look, after the alert where there is one", () => {
+    const said = "Housing data: failed: HTTP 504\nDevelopments: failed: HTTP 504\n\nhttps://github.example/runs/1";
+    expect(mailOf(undefined, failed, "https://github.example/runs/1"))
+      .toEqual({ subject: "Daily jobs: Housing data, Developments failed", text: said });
+    expect(mailOf(alerted.mail, failed, "https://github.example/runs/1"))
+      .toEqual({ subject: "Split bill: 1 over the unpaid threshold; Housing data, Developments failed", text: `${alertText}\n\n${said}` });
+  });
+});
+
 describe("isBillingDay", () => {
   it("is the 1st to 3rd in Singapore, whatever the date in UTC", () => {
     expect(isBillingDay(new Date("2026-09-30T15:59:59Z"))).toBe(false); // 30 Sep, 23:59 in Singapore
@@ -346,6 +370,19 @@ describe("a run", () => {
       expect(text).not.toContain("Alice");
       expect(text).not.toMatch(/700|53/);
     }
+  });
+
+  it("leaves a mail about what failed though nobody is over the line, with the run's address", async () => {
+    replies["/api/cron/daily"] = [{ status: 200, body: quiet }];
+    replies["/api/cron/housing"] = [{ status: 504 }];
+    const { mail, output } = await runScript({ GITHUB_SERVER_URL: "https://github.example", GITHUB_REPOSITORY: "o/r", GITHUB_RUN_ID: "7" });
+    expect(output).toContain("mail=true\nsubject=Daily jobs: Housing data failed\n");
+    expect(mail).toBe("Housing data: failed: HTTP 504\n\nhttps://github.example/o/r/actions/runs/7");
+  });
+
+  it("has said how each job went before the next is asked, so a run cut short leaves a log", async () => {
+    stopAt = "/api/cron/stocks";
+    expect((await runScript()).stdout).toBe("Unpaid alert: 1 over ¥500; mail to send\n");
   });
 
   it("leaves nothing to send when nobody is over the line", async () => {

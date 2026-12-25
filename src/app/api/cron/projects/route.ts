@@ -8,9 +8,10 @@ import { refreshProjects } from "@/lib/ura";
  *  days this asks URA nothing. The answer keeps to counts and states, never
  *  which developments: the Daily jobs log is public. */
 export const dynamic = "force-dynamic";
-// Reading URA is a token, a file of sales and four quarters of rental
-// contracts, spaced: some tens of seconds.
-export const maxDuration = 60;
+// Reading URA is a token, up to four files of sales and six quarters of rental
+// contracts, one after another, and longer when one hangs. Cut off, a run keeps
+// nothing it read, and the daily job's next try asks URA for another token.
+export const maxDuration = 300;
 
 export async function GET(req: NextRequest) {
   const refused = await cronRefusal(req);

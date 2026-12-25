@@ -13,7 +13,7 @@ import { readProjects, refreshProjects } from "@/lib/ura";
 export const dynamic = "force-dynamic";
 // Refreshing reads whole datasets from data.gov.sg; following a development
 // reads URA's files for it.
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 export type Scenario = { id: string; name: string; inputs: ScenarioInputs; created_at: string; updated_at: string };
 

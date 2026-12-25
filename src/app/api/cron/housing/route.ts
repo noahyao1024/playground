@@ -10,8 +10,9 @@ import { DATASETS, refreshMarket } from "@/lib/housing-data";
  *  built again if any moved. The figures are public, but the answer keeps to
  *  counts, states and dataset ids all the same: the Daily jobs log is. */
 export const dynamic = "force-dynamic";
-// A changed dataset is read whole: twelve thousand figures, in seconds.
-export const maxDuration = 60;
+// Every dataset changed at once is half a minute; one that hangs, its tries waited
+// out, is two. Cut off at sixty seconds, the others went unread and nothing said why.
+export const maxDuration = 300;
 
 export async function GET(req: NextRequest) {
   const refused = await cronRefusal(req);
