@@ -162,10 +162,12 @@ const CATALOGUE = "https://api-production.data.gov.sg/v2/public/api/datasets/";
 const RECORDS = "https://data.gov.sg/api/action/datastore_search";
 
 /** data.gov.sg, as far as the code uses it: each dataset's catalogue entry and
- *  its records a page at a time. `broken` answers a dataset's records with
- *  that status, `retryAfter` adding the header a 429 may carry; every request
+ *  its records a page at a time, no more than 10,000 of them, a larger limit
+ *  refused in its own words. `broken` answers a dataset's records with
+ *  that status, `retryAfter` adding the header a 429 may carry; `most` is how
+ *  many records it gives at a time however many are asked for; every request
  *  is noted, with its headers and when it came. */
-function fakeDataGovSg(records = sample(), updated: Record<string, string> = {}) {
+function fakeDataGovSg(records = sample(), updated: Record<string, string> = {}, most = Infinity) {
   const asked: string[] = [];
   const requests: Array<{ url: string; headers: Headers; at: number }> = [];
   const broken: Record<string, number> = {};
@@ -192,7 +194,10 @@ function fakeDataGovSg(records = sample(), updated: Record<string, string> = {})
         .filter((r) => !wanted || Object.entries(JSON.parse(wanted) as Record<string, string>).every(([k, v]) => r[k] === v))
         .map((r, i) => ({ _id: i + 1, ...r }));
       const offset = Number(url.searchParams.get("offset")), limit = Number(url.searchParams.get("limit"));
-      return new Response(JSON.stringify({ success: true, result: { records: all.slice(offset, offset + limit), total: all.length } }));
+      if (limit > 10_000) {
+        return new Response('{"success":false,"error":{"__type":"Validation Error","limit":["Cannot be greater than 10000"]}}', { status: 409 });
+      }
+      return new Response(JSON.stringify({ success: true, result: { records: all.slice(offset, offset + Math.min(limit, most)), total: all.length } }));
     }
     return new Response("not here", { status: 404 });
   }) as typeof fetch;
@@ -208,14 +213,40 @@ describe("the source", () => {
     expect(await dataGovSg({ ...quick, fetcher: fake.fetcher }).lastUpdated(RPI)).toBe("2026-07-24T03:36:15.000Z");
   });
 
-  it("reads every record, 20,000 a request, in the order they were published", async () => {
-    const many = Array.from({ length: 20_001 }, (_, i) => ({ quarter: "2026-Q2", index: String(i + 1) }));
-    const fake = fakeDataGovSg({ [RPI]: many });
+  const numbered = (length: number) => Array.from({ length }, (_, i) => ({ quarter: "2026-Q2", index: String(i + 1) }));
+  const offsets = (asked: string[]) => asked.map((u) => new URL(u).searchParams.get("offset"));
+
+  it("reads every record, 10,000 a request, the most it is allowed, in the order they were published", async () => {
+    const fake = fakeDataGovSg({ [RPI]: numbered(20_001) });
     const records = await dataGovSg({ ...quick, fetcher: fake.fetcher }).records(RPI);
     expect(records).toHaveLength(20_001);
     expect(records.at(-1)).toMatchObject({ _id: 20_001, index: "20001" });
-    expect(fake.asked.map((u) => new URL(u).searchParams.get("offset"))).toEqual(["0", "20000"]);
+    expect(offsets(fake.asked)).toEqual(["0", "10000", "20000"]);
     expect(new URL(fake.asked[0]).searchParams.get("sort")).toBe("_id asc");
+    // A dataset that fills its last page exactly is not asked for one more.
+    fake.asked.length = 0;
+    fake.records[RPI] = numbered(10_000);
+    expect(await dataGovSg({ ...quick, fetcher: fake.fetcher }).records(RPI)).toHaveLength(10_000);
+    expect(offsets(fake.asked)).toEqual(["0"]);
+  });
+
+  it("goes by the total, not the length of an answer: a source that gives fewer at a time is still read whole", async () => {
+    const fake = fakeDataGovSg({ [RPI]: numbered(12) }, {}, 5);
+    expect((await dataGovSg({ ...quick, fetcher: fake.fetcher }).records(RPI)).map((r) => r._id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    expect(offsets(fake.asked)).toEqual(["0", "5", "10"]);
+    // One that stops short of its own total is a failure, never the whole dataset.
+    const short = fakeDataGovSg({ [RPI]: numbered(12) }, {}, 0);
+    await expect(dataGovSg({ ...quick, fetcher: short.fetcher }).records(RPI)).rejects.toThrow("only 0 of its 12 records came");
+    expect(short.asked).toHaveLength(1);
+  });
+
+  it("passes on what a refusal says of itself, not only its status", async () => {
+    const says = (body: string, status = 409) => dataGovSg({ ...quick, fetcher: (async () => new Response(body, { status })) as typeof fetch }).records(RPI);
+    await expect(says('{"success":false,"error":{"__type":"Validation Error","limit":["Cannot be greater than 10000"]}}'))
+      .rejects.toThrow('HTTP 409: {"__type":"Validation Error","limit":["Cannot be greater than 10000"]}');
+    await expect(says('{"code":4,"errorMsg":"Resource is archived"}', 404)).rejects.toThrow(/^HTTP 404: Resource is archived$/);
+    await expect(says("<html>Bad gateway</html>", 502)).rejects.toThrow(/^HTTP 502$/);
+    await expect(says(JSON.stringify({ errorMsg: "x".repeat(5_000) }), 400)).rejects.toThrow(/^HTTP 400: x{200}$/);
   });
 
   it("says why when the source will not answer, asking again twice after a 5xx, a 429 or no answer, and never after anything else", async () => {

@@ -150,8 +150,9 @@ export const DATASETS: Dataset[] = [
 
 const RECORDS = "https://data.gov.sg/api/action/datastore_search";
 const CATALOGUE = "https://api-production.data.gov.sg/v2/public/api/datasets";
-/** Records a request: more than any of these datasets holds, so each is read in one. */
-const PAGE = 20_000;
+/** Records a request: the most data.gov.sg gives. Since December 2026 it answers
+ *  a limit past this with 409, so the two HDB medians take two requests each. */
+const PAGE = 10_000;
 const TIMEOUT_MS = 25_000;
 /** A dataset's figures go in this many at a time. */
 const WRITE_BATCH = 2000;
@@ -162,6 +163,15 @@ const ATTEMPTS = 3;
 export class SourceError extends Error {}
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** What a refusal says of itself, to follow its status: data.gov.sg puts what
+ *  was wrong in `error`, or `errorMsg`. The status alone did not say which part
+ *  of the request it would no longer take. */
+async function saidBy(res: Response): Promise<string> {
+  const body = await res.json().catch(() => null) as { error?: unknown; errorMsg?: unknown } | null;
+  const said = body?.errorMsg ?? body?.error;
+  return said ? `: ${(typeof said === "string" ? said : JSON.stringify(said)).slice(0, 200)}` : "";
+}
 
 export type SourceOptions = {
   fetcher?: typeof fetch;
@@ -202,7 +212,7 @@ export function dataGovSg({
       try {
         const res = await fetcher(url, { headers, cache: "no-store", signal: AbortSignal.timeout(TIMEOUT_MS) });
         if (res.ok) return await res.json();
-        reason = `HTTP ${res.status}`;
+        reason = `HTTP ${res.status}${await saidBy(res)}`;
         if (res.status !== 429 && res.status < 500) break;
         const after = Number(res.headers.get("retry-after"));
         if (after > 0) pause = Math.min(after * 1000, 30_000);
@@ -225,18 +235,21 @@ export function dataGovSg({
 
     /** Every record of a dataset -- or those `filters` names -- in the order
      *  it was published, so of two records for the same figure, as the rents
-     *  have for 2020 Q1, the later wins. */
+     *  have for 2020 Q1, the later wins. The total it gives says when that is
+     *  all of them: an answer shorter than was asked for is not the last page,
+     *  only a source that gives fewer at a time than it used to. */
     async records(id: string, filters?: Record<string, string>): Promise<Record<string, unknown>[]> {
       const out: Record<string, unknown>[] = [];
       const only = filters ? `&filters=${encodeURIComponent(JSON.stringify(filters))}` : "";
-      for (let offset = 0; ; offset += PAGE) {
-        const url = `${RECORDS}?resource_id=${id}&limit=${PAGE}&offset=${offset}&sort=${encodeURIComponent("_id asc")}${only}`;
+      for (;;) {
+        const url = `${RECORDS}?resource_id=${id}&limit=${PAGE}&offset=${out.length}&sort=${encodeURIComponent("_id asc")}${only}`;
         const body = await get(url, true) as { success?: boolean; result?: { records?: unknown; total?: unknown } };
         const records = body?.result?.records;
         if (body?.success !== true || !Array.isArray(records)) throw new SourceError("an answer without records");
         out.push(...(records as Record<string, unknown>[]));
-        const total = Number(body.result?.total);
-        if (records.length < PAGE || (Number.isFinite(total) && out.length >= total)) return out;
+        const total = body.result?.total;
+        if (typeof total === "number" ? out.length >= total : records.length < PAGE) return out;
+        if (records.length === 0) throw new SourceError(`only ${out.length} of its ${total} records came`);
       }
     },
   };

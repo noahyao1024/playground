@@ -261,6 +261,9 @@ are public too, so print the *shape* of a secret when diagnosing one, never the 
   four record requests every ten seconds and turns the rest away with 429 — six datasets asked
   for at once from Vercel lost two that way — so the datasets are read one after another, each
   request for records 2.6 s after the last, and a 429 waits out its window before asking again.
+  It gives 10,000 records at a time and answers a larger `limit` with 409, a cap that came in
+  December 2026 and failed the daily run, so the two HDB medians take two requests each, read on
+  to the total it states. A failure carries what the source said of it, not only the status.
   `DATA_GOV_SG_API_KEY`, optional, raises the limit. If data.gov.sg retires a dataset id,
   that is the failure you will see: find its successor in the catalogue and change the id.
   The arithmetic is `src/lib/housing.ts`: stamp duties and property tax as IRAS published them
