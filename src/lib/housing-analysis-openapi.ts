@@ -1,6 +1,7 @@
 import { ESTIMATED, HOUSING_CUMULATIVE_FIELDS } from "./housing";
 import { STRESSES, PATHS, SIMULATED_YEARS } from "./housing-model";
 import { CALCULATION_RULES } from "./housing-comparison";
+import { DETAILS } from "./housing-detail";
 
 const ref=(name: string) => ({$ref:`#/components/schemas/${name}`});
 const object=(properties: Record<string,unknown>, required=Object.keys(properties)) => ({type:"object",properties,required});
@@ -19,6 +20,7 @@ const options={
   stress:{type:"string",enum:[...STRESSES],default:"none"},
   project:{type:"string",minLength:1,maxLength:80,description:"Restrict project statistics and compare this explicitly selected development's lease / market with the scenario. Saved property.project is checked when present without this override. Neither changes numeric inputs or infers a match from the scenario name."},
   simulation:{type:"boolean",default:true,description:`Draw the same ${PATHS} seeded futures as the page, up to ${SIMULATED_YEARS} years. false skips simulation. Counts and seed cannot be overridden.`},
+  detail:{type:"string",enum:[...DETAILS],default:"full",description:"summary: the same shape with only the last year of each yearly table, and the charts named without their rows; about 20,000 characters at any horizon, where full is 130,000 to 170,000 at 10 years and up to 300,000 at 30. Its `omitted` names what was cut. Start with summary, and ask for full once, for the horizon whose yearly figures you need. No effect on a chart."},
 };
 const params=Object.entries(options).filter(([key])=>key !== "inputs").map(([name,schema])=>query(name,schema,"Read-only analysis option; see HousingAnalysisRequest."));
 const errors={400:{description:"Invalid options, unconfirmed guided facts, or invalid inputs",content:{"application/json":{schema:ref("HousingError")}}},401:{description:"Unauthorized",content:{"application/json":{schema:ref("HousingError")}}},404:{description:"Saved scenario, followed development or requested chart not found; an unavailable simulation chart or chart without observations is also 404",content:{"application/json":{schema:ref("HousingError")}}},500:{description:"Database unavailable; never substituted with zero observations",content:{"application/json":{schema:ref("HousingError")}}}};
@@ -28,7 +30,7 @@ const body=(schema: string) => ({required:true,content:{"application/json":{sche
 
 export const housingAnalysisPaths = {
   "/api/housing/analysis":{
-    get:{operationId:"analyseHousing",summary:"Get project P50 / means, computed comparison and chart data",description:"No scenario_id returns project statistics and all market chart export ids. With scenario_id, returns effective live estimates, the full projection, today's-money gap, seeded futures, property_context (source snapshots and matched comparables), and annual / cumulative PK breakdowns. Projects are all followed developments unless project selects one. No external refresh and no writes. Read raw data separately from GET /api/housing.",parameters:params,responses:json},
+    get:{operationId:"analyseHousing",summary:"Get project P50 / means, computed comparison and chart data",description:"No scenario_id returns project statistics and all market chart export ids. With scenario_id, returns effective live estimates, the full projection, today's-money gap, seeded futures, property_context (source snapshots and matched comparables), and annual / cumulative PK breakdowns. Projects are all followed developments unless project selects one. No external refresh and no writes. Read raw data separately from GET /api/housing. Start with detail=summary: in full an answer is longer than most AI clients show.",parameters:params,responses:json},
     post:{operationId:"analyseHousingWhatIf",summary:"Analyse saved or unsaved inputs without saving",description:"Use scenario_id or inputs; years is a temporary override. The same calculations and chart rows as the page. svg_url is null for POST what-ifs: send the same body to POST /api/housing/chart?chart=<id> to render its image. Missing inputs take defaults; set auto explicitly for live market estimates.",requestBody:body("HousingAnalysisRequest"),responses:json},
   },
   "/api/housing/chart":{
@@ -40,7 +42,8 @@ export const housingAnalysisPaths = {
 export const housingAnalysisSchemas = {
   HousingAnalysisRequest:{...object(options,[]),additionalProperties:false,not:{required:["scenario_id","inputs"]},description:"Read-only options. Omit both scenario_id and inputs for project / market data alone. years requires one of them. housing:read and finance:read tokens can use GET and these read-only POSTs; revocation closes all routes."},
   HousingChartRequest:{...object({...options,chart:{...text,description:"Chart id; required in the body or query."}},[]),additionalProperties:false,not:{required:["scenario_id","inputs"]}},
-  HousingAnalysis:object({version:text,market_refreshed_at:nullable("string",{format:"date-time"}),scenario:maybe("HousingAnalysedScenario"),comparison:maybe("HousingComparison"),projects:array(ref("HousingProjectAnalysis")),charts:array(ref("HousingChart")),market_charts:array(ref("HousingMarketChart"))}),
+  HousingAnalysis:object({version:text,market_refreshed_at:nullable("string",{format:"date-time"}),scenario:maybe("HousingAnalysedScenario"),comparison:maybe("HousingComparison"),projects:array(ref("HousingProjectAnalysis")),charts:array(ref("HousingChart")),market_charts:array(ref("HousingMarketChart")),omitted:ref("HousingOmitted")},["version","market_refreshed_at","scenario","comparison","projects","charts","market_charts"]),
+  HousingOmitted:{...object({last_year_only:array(text),left_out:array(text)}),description:"Only in a summary: the lists it cut to their last year, and those it left empty, by path. Neither is missing data; detail=full has them whole."},
   HousingAnalysedScenario:object({id:{type:"string",format:"uuid"},name:text,updated_at:{type:"string",format:"date-time"}}),
   HousingComparison:object({
     inputs:ref("HousingScenarioInputs"),effective_inputs:ref("HousingScenarioInputs"),stress:options.stress,

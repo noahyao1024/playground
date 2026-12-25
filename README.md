@@ -308,9 +308,9 @@ curl -s https://playground.noahyao.me/api/finance/summary \
 |---|---|
 | `GET /api/finance/openapi` | Combined OpenAPI 3.1 description of finance and housing, with the same token. |
 | `GET /api/housing/openapi` | Housing-only OpenAPI 3.1 description, with the same token. |
-| `GET /api/housing` | Saved market series, up to 200 recent scenarios, followed developments with raw sales/rental records, and whether the server's URA key is configured. |
+| `GET /api/housing` | Saved market series, up to 200 recent scenarios, followed developments with raw sales/rental records, and whether the server's URA key is configured. `?detail=summary` leaves out the series and records. |
 | `POST /api/housing` | `{"action": …}`: `saveScenario`, `deleteScenario`, `followProject`, `unfollowProject`, `refresh`. |
-| `GET /api/housing/analysis` | Project P50 / means, lease and sample windows. Add `scenario_id`, optional `project`, `years` and `stress` for the page's effective inputs, full projection, today's-money gap, 500 seeded futures, checks and chart rows. |
+| `GET /api/housing/analysis` | Project P50 / means, lease and sample windows. Add `scenario_id`, optional `project`, `years` and `stress` for the page's effective inputs, full projection, today's-money gap, 500 seeded futures, checks and chart rows. `detail=summary` keeps each yearly table's last year and no chart rows. |
 | `POST /api/housing/analysis` | Read-only what-if: `{"inputs": …, "years": 15, "simulation": false}` or `{"scenario_id": …, "years": 15}`. Saves nothing. |
 | `GET /api/housing/chart` | Authenticated SVG image from an analysis `svg_url`; comparison, project price / rent, or any saved market series. |
 | `POST /api/housing/chart?chart=wealth` | SVG of the same unsaved what-if body sent to analysis. |
@@ -348,8 +348,15 @@ and all bathroom counts, so neither the page nor agents claim those matches.
 gap components as the page; `projection.years[].cumulative` is the underlying nominal
 ledger. `cumulative-costs` exports its cost curve as JSON rows or authenticated SVG.
 
-An agent can start with `GET /api/housing`, choose a saved scenario id, then read
-`/api/housing/analysis?scenario_id=<id>&years=15&project=<URA name>`. Inspect
+An agent can start with `GET /api/housing?detail=summary`, choose a saved scenario
+id, then read
+`/api/housing/analysis?scenario_id=<id>&years=15&project=<URA name>&detail=summary`.
+A summary is about 21,000 characters at any horizon. In full an analysis runs from
+130,000 at 10 years to 300,000 at 30, and AI clients show their model less than
+that: Claude Code puts an answer past 50,000 in a file, Codex cuts it to a budget.
+The shape is the same, and `omitted` names what was cut, so an empty list there is
+not missing data. Ask for `detail=full`, the default, for the one horizon whose
+yearly figures or chart rows are needed. Inspect
 `effective_inputs` alongside `inputs`: market estimates replace fields named
 in `auto`. Read `summary`, `projection`, `checks`, `calculation_rules` and
 `simulation_unavailable` before stating a conclusion. Fetch each `svg_url`
@@ -363,16 +370,16 @@ operations return 403 before reading business data. Revocation closes every rout
 including MCP. Token management always requires the owner's browser session.
 
 The page includes a copyable Chinese analysis prompt, Codex and Claude Code MCP
-configuration, and a **download read-only OpenAPI** button. Import the downloaded
-JSON into GPT Actions and configure API Key / Bearer separately. The description
+configuration, and a **download read-only OpenAPI** button, for any other client
+that imports one: configure API Key / Bearer there separately. The description
 also requires authentication, so downloading solves schema importers that cannot
 send that header. `?read_only=true` omits mutations and unused schemas even for the
 owner; token-authenticated descriptions always omit forbidden operations.
 MCP returns the same raw data and calculations as REST, plus SVG as an embedded
 resource. A client without SVG display can plot the analysis's JSON chart rows.
 Use a client supporting Streamable HTTP and bearer headers. The MCP endpoint does
-not provide OAuth; clients requiring OAuth need a compatible bearer client or GPT
-Actions. Pasting a link or prompt into an ordinary chat does not connect tools.
+not provide OAuth, so a client that accepts nothing else cannot connect. Pasting a
+link or prompt into an ordinary chat does not connect tools.
 
 Investment returns, home/rent/cost growth and inflation discounting use annual
 effective compound rates. Monthly accounting costs do not compound; compare

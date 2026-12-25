@@ -35,7 +35,7 @@ export function HousingAgentGuide({ scenarioId, projects = [], project: selected
     <h3 className="text-sm font-medium">让 AI 分析住房数据与走势图</h3>
     <p className="text-xs text-muted-foreground">先生成只读 Token，再在 AI 客户端配置工具。Token 单独放在凭据或本机环境变量中；下面的 prompt 不含 Token。AI 读取已保存版本，未保存的改动请先保存。</p>
     <details className="rounded-lg border p-3">
-      <summary className="cursor-pointer text-sm font-medium">连接方式：Codex / Claude Code / GPT Actions</summary>
+      <summary className="cursor-pointer text-sm font-medium">连接方式：Codex / Claude Code / 其他客户端</summary>
       <div className="mt-3 grid gap-3 text-xs">
         <p>MCP 地址：<span className="break-all font-mono">{origin}/api/housing/mcp</span>。使用 Streamable HTTP，三个工具均只读，可返回完整数据、计算结果和 SVG 图表。客户端需要支持此协议及 Bearer 认证。</p>
         <p>Codex：将下面配置加入本机用户配置，并在启动客户端前设置 <code>FINANCE_TOKEN</code> 环境变量。</p>
@@ -44,9 +44,9 @@ export function HousingAgentGuide({ scenarioId, projects = [], project: selected
         <p>Claude Code：使用用户级 MCP 配置（环境变量由客户端展开），不要提交到公共仓库。</p>
         <pre className="overflow-auto rounded bg-muted p-2">{claude}</pre>
         <Button variant="outline" size="sm" className="justify-self-start" onClick={()=>void copy(claude)}><Copy/>复制 Claude Code 配置</Button>
-        <p>GPT Actions：下载下方只读 OpenAPI JSON，导入自定义 GPT 的 Actions；Authentication 选择 API Key → Bearer，并单独填入 Token。文档本身也需认证，直接用 URL 导入失败时请粘贴下载文件内容。</p>
+        <p>其他能导入 OpenAPI 的客户端：下载下方只读 OpenAPI JSON 并导入，认证方式选 API Key → Bearer，并单独填入 Token。文档本身也需认证，直接用 URL 导入失败时请粘贴下载文件内容。</p>
         <Button variant="outline" size="sm" className="justify-self-start" onClick={()=>void download()}><Download/>下载只读 OpenAPI</Button>
-        <p>普通聊天里贴链接或 prompt 不会自动连接工具。部分云端 MCP 客户端只接受 OAuth，此接口使用 Bearer Token；这类客户端可使用支持 Bearer 的 MCP 客户端或 GPT Actions。</p>
+        <p>普通聊天里贴链接或 prompt 不会自动连接工具。此接口只认 Bearer Token：只接受 OAuth 的客户端（部分云端 MCP 客户端如此）无法连接。</p>
       </div>
     </details>
     {projects.length > 0 && <div className="grid gap-1.5">

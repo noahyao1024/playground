@@ -8,10 +8,11 @@ import { STRESSES, type Stress } from "./housing-model";
 import { analyseHousing } from "./housing-analysis";
 import { marketChart, marketChartId } from "./housing-charts";
 import { chartSvg } from "./housing-chart-svg";
+import { NOT_A_DETAIL, analysisSummary, isDetail } from "./housing-detail";
 
 class Invalid extends Error {}
 class Missing extends Error {}
-const FIELDS = ["scenario_id","inputs","years","stress","project","simulation","chart"];
+const FIELDS = ["scenario_id","inputs","years","stress","project","simulation","chart","detail"];
 
 /** Both image and JSON requests check permission before parsing or reading
  * private records. POST is a read-only what-if, never a scenario write. */
@@ -42,6 +43,7 @@ export async function housingAnalysisResponse(req: NextRequest, format: "json" |
     if (raw.simulation !== undefined && typeof raw.simulation !== "boolean") throw new Invalid("simulation must be true or false");
     if (raw.project !== undefined && !projectName(raw.project)) throw new Invalid("project must be a development's name, at most 80 characters");
     if (raw.chart !== undefined && (typeof raw.chart !== "string" || raw.chart.length > 256)) throw new Invalid("chart must be an export id");
+    if (raw.detail !== undefined && !isDetail(raw.detail)) throw new Invalid(NOT_A_DETAIL);
     if (format === "svg" && !raw.chart) throw new Invalid("Specify chart using an id from the analysis response");
 
     let inputs: ScenarioInputs | null=raw.inputs !== undefined ? parseInputs(raw.inputs) : null;
@@ -76,11 +78,12 @@ export async function housingAnalysisResponse(req: NextRequest, format: "json" |
       // an unrelated saved scenario or by putting private inputs in a URL.
       if (req.method === "POST") return null;
       const url=new URL("/api/housing/chart",req.nextUrl.origin);
-      for (const [key,value] of req.nextUrl.searchParams) if (key !== "chart") url.searchParams.set(key,value);
+      for (const [key,value] of req.nextUrl.searchParams) if (key !== "chart" && key !== "detail") url.searchParams.set(key,value);
       url.searchParams.set("chart",id);
       return url.toString();
     };
-    return financeJson({...result,scenario,charts:result.charts.map(chart=>({...chart,svg_url:svgUrl(chart.id)})),market_charts:result.market_charts.map(chart=>({...chart,svg_url:svgUrl(chart.id)}))});
+    const answer={...result,scenario,charts:result.charts.map(chart=>({...chart,svg_url:svgUrl(chart.id)})),market_charts:result.market_charts.map(chart=>({...chart,svg_url:svgUrl(chart.id)}))};
+    return financeJson(raw.detail === "summary" ? analysisSummary(answer) : answer);
   } catch (err) {
     if (err instanceof Missing) return financeJson({error:err.message},404);
     if (err instanceof Invalid || err instanceof InputError) return financeJson({error:err.message},400);

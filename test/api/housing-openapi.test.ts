@@ -113,6 +113,20 @@ describe("housing OpenAPI for agents", () => {
     expect(guidance.properties.cpf_scheme.enum).toEqual(["graduated","full"]);
   });
 
+  it("offers the summary wherever an answer runs long, and says an agent should start with it", async () => {
+    const body = await spec();
+    for (const path of ["/api/housing","/api/housing/analysis"]) {
+      const detail = body.paths[path].get.parameters.find((p: {name:string}) => p.name === "detail");
+      expect(detail.schema).toMatchObject({enum:["full","summary"],default:"full"});
+    }
+    expect(body.components.schemas.HousingAnalysisRequest.properties.detail.enum).toEqual(["full","summary"]);
+    expect(body.info.description).toContain("GET /api/housing?detail=summary");
+    for (const name of ["HousingData","HousingAnalysis"]) {
+      expect(body.components.schemas[name].properties.omitted).toEqual({$ref:"#/components/schemas/HousingOmitted"});
+      expect(body.components.schemas[name].required).not.toContain("omitted");
+    }
+  });
+
   it("lets a sessionless agent save the documented example and read it back", async () => {
     vi.stubEnv("FINANCE_API_TOKEN",TOKEN);
     session.current = null;

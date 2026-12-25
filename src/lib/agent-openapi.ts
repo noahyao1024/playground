@@ -2,7 +2,7 @@ import type { TokenScope } from "./finance-access";
 
 /** Remove operations outside the token's authority. Analysis/chart POSTs are
  * reads; saving scenarios, refreshing sources and finance actions are writes.
- * Prune unused schemas too so the downloadable Actions contract stays small. */
+ * Prune unused schemas too so the downloadable contract stays small. */
 export function agentOpenApi<T extends { paths: Record<string, unknown>; components: { schemas: Record<string, unknown> }; info: { description: string } }>(document: T, scope: TokenScope, readOnly = false): T {
   const spec = structuredClone(document);
   const readsOnly = readOnly || scope !== "finance:write";

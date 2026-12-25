@@ -278,6 +278,11 @@ are public too, so print the *shape* of a secret when diagnosing one, never the 
   when changing calculations or chart rows. `simulate` caps the last browser batch at
   PATHS so a partial batch cannot diverge from the API's draws. A 200 refresh can carry
   failures: document them.
+  A full answer is longer than AI clients show their model, so `detail=summary`
+  (`housing-detail.ts`), on the raw data, the analysis and the two tools that serve them,
+  cuts the long lists and names each in `omitted`. Full stays the default; the prompt and
+  the tool descriptions start with the summary. Tests hold it under 30,000 characters on a
+  market of the live size, and `omitted` to what was cut: a new long list goes in both.
   Its tables — `housing_market`, `housing_sources`, `housing_scenarios` — are private like
   finance's though the figures are public data: the page
   is the owner's. The market is read from data.gov.sg, keyless, by `src/lib/housing-data.ts`,
