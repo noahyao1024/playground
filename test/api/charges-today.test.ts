@@ -106,6 +106,14 @@ describe("GET /api/charges/today", () => {
     expect(byAmount.body.count).toBe(3);
   });
 
+  it("finds a charge under the day it was recorded in Singapore, where 7 am on the 2nd is still the 1st in UTC", async () => {
+    const t = { ...tables(), charges: [charge("ch1", "Early", { created_at: "2026-09-01T23:00:00Z", billing_date: "2026-09-20" })] };
+    const found = async (date: string) => (await get(`?date=${date}`, t)).body.charges.map((c: { item: string }) => c.item);
+    expect(await found("2026-09-02")).toEqual(["Early"]);
+    await db?.close();
+    expect(await found("2026-09-01")).toEqual([]);
+  });
+
   it("rejects a malformed month or date", async () => {
     expect((await get("?month=2026-9", tables())).status).toBe(400);
     await db!.close();

@@ -50,7 +50,7 @@ import {
   type AutoSettled,
 } from "@/lib/store";
 
-import { SG_TZ, todayInSG } from "@/lib/dates";
+import { SG_TZ, dayInSG, todayInSG } from "@/lib/dates";
 import { toCSV } from "@/lib/csv";
 import { askRates, type RateAnswer } from "@/lib/manual-charge";
 import { Button } from "@/components/ui/button";
@@ -73,6 +73,8 @@ import {
 } from "lucide-react";
 import { PaidByPerson, SpendingByService } from "@/components/charts/spending-bars";
 import { AddCharge } from "@/components/split-bill/add-charge";
+import { EditCharge, type ChargeEdit } from "@/components/split-bill/edit-charge";
+import { chargeDate, findCharges, isPageKey, pageOf, sortCharges } from "@/lib/charge-list";
 
 const PAGE_SIZE = 20;
 
@@ -123,19 +125,6 @@ const SECONDARY_SECTIONS = [
 ] as const;
 
 const SECTIONS = [...PRIMARY_SECTIONS, ...SECONDARY_SECTIONS];
-
-/** Nominal billing day for a charge: the subscription's start day projected onto the
- *  charge's billing month, clamped when that month is too short (a Jan 31 start bills
- *  on Feb 28). Charges only store the month, so without a subscription to read the day
- *  from we fall back to the bare YYYY-MM. */
-function billingDate(periodStart: string, startDate?: string): string {
-  if (!startDate) return periodStart;
-  const [y, m] = periodStart.split("-").map(Number);
-  const day = Number(startDate.slice(8, 10));
-  if (!y || !m || !day) return periodStart;
-  const lastDay = new Date(y, m, 0).getDate();
-  return `${periodStart}-${String(Math.min(day, lastDay)).padStart(2, "0")}`;
-}
 
 // ─── Helpers ──────────────────────────────────────────────────────────
 function getInitial(name: string) { return name[0]?.toUpperCase() ?? "?"; }
@@ -251,9 +240,7 @@ function exportToCSV(charges: ChargeRecord[], services: Service[], subscribers: 
   const headers = ["Subscriber", "Service", "Billing Date", "Month", "Monthly Cost", "Currency", "Exchange Rate", "Total CNY", "Paid", "Paid Date", "Note"];
   const rows = charges.map((c) => {
     const sub = subscribers.find((s) => s.id === c.subscriber_id);
-    const sc = subscriptions.find((s) => s.subscriber_id === c.subscriber_id && s.service_id === c.service_id);
-    // The stored date first, as the table shows it; deriving is the fallback.
-    return [sub?.name ?? "", chargeName(c, services), c.billing_date ?? billingDate(c.period_start, sc?.start_date), c.period_start, c.monthly_cost, c.currency, c.exchange_rate, Number(c.total_cny).toFixed(2), c.paid ? "Yes" : "No", c.paid_date ?? "", c.note ?? ""];
+    return [sub?.name ?? "", chargeName(c, services), chargeDate(c, subscriptions), c.period_start, c.monthly_cost, c.currency, c.exchange_rate, Number(c.total_cny).toFixed(2), c.paid ? "Yes" : "No", c.paid_date ?? "", c.note ?? ""];
   });
   const blob = new Blob([toCSV([headers, ...rows])], { type: "text/csv;charset=utf-8" });
   const url = URL.createObjectURL(blob);
@@ -271,6 +258,9 @@ const CARD_TYPE_LABELS: Record<string, string> = {
   visa: "Visa", mastercard: "MC", amex: "Amex", discover: "Discover",
   unionpay: "UnionPay", jcb: "JCB", diners: "Diners", unknown: "Card",
 };
+
+const cardName = (pm: PaymentMethod | undefined) =>
+  pm && (pm.label || `${CARD_TYPE_LABELS[pm.card_type] ?? "Card"} ****${pm.last4}`);
 
 function CardIcon({ type, className = "h-4 w-4" }: { type: string; className?: string }) {
   const colors: Record<string, string> = {
@@ -359,6 +349,8 @@ export default function SubscriptionPage() {
   // enough — how many rows go, and how much money they represent.
   const [confirmDelete, setConfirmDelete] = useState<{ type: string; id: string; name: string; detail?: string } | null>(null);
   const [editingChargeId, setEditingChargeId] = useState<string | null>(null);
+  // The phone's: its list has no room to edit a charge in place.
+  const [editingCharge, setEditingCharge] = useState<ChargeRecord | null>(null);
   const [editingChargeNote, setEditingChargeNote] = useState("");
   const [editingSubNoteId, setEditingSubNoteId] = useState<string | null>(null);
   const [editingSubNote, setEditingSubNote] = useState("");
@@ -441,7 +433,7 @@ export default function SubscriptionPage() {
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (!isPageKey(e, document)) return;
       if (e.key === "?") { e.preventDefault(); setKeyboardHelpOpen(true); }
       if (e.key === "n") { e.preventDefault(); setAddSubOpen(true); }
       if (e.key === "/") { e.preventDefault(); searchRef.current?.focus(); }
@@ -474,42 +466,10 @@ export default function SubscriptionPage() {
   }, [data]);
 
   // ─── Filtered charges ─────────────────────────────────────────────
-  const filteredCharges = useMemo(() => {
-    if (!data) return [];
-    let charges = [...data.charges];
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      charges = charges.filter((c) => {
-        const sub = data.subscribers.find((s) => s.id === c.subscriber_id);
-        const sc = data.subscriptions.find((s) => s.subscriber_id === c.subscriber_id && s.service_id === c.service_id);
-        // Matched against the date the table shows: stored first, derived otherwise.
-        const date = c.billing_date ?? billingDate(c.period_start, sc?.start_date);
-        return (sub?.name ?? "").toLowerCase().includes(q) || chargeName(c, data.services).toLowerCase().includes(q) || date.includes(q) || (c.note ?? "").toLowerCase().includes(q);
-      });
-    }
-    if (sortColumn) {
-      charges.sort((a, b) => {
-        let va: string | number = 0, vb: string | number = 0;
-        switch (sortColumn) {
-          case "subscriber": { va = data.subscribers.find((s) => s.id === a.subscriber_id)?.name ?? ""; vb = data.subscribers.find((s) => s.id === b.subscriber_id)?.name ?? ""; break; }
-          case "service": { va = chargeName(a, data.services); vb = chargeName(b, data.services); break; }
-          case "month": va = a.period_start; vb = b.period_start; break;
-          case "date": va = a.created_at ?? ""; vb = b.created_at ?? ""; break;
-          case "total": va = Number(a.total_cny); vb = Number(b.total_cny); break;
-          case "paid": va = a.paid ? 1 : 0; vb = b.paid ? 1 : 0; break;
-        }
-        const cmp = typeof va === "string" ? va.localeCompare(vb as string) : (va as number) - (vb as number);
-        if (cmp !== 0) return sortDir === "asc" ? cmp : -cmp;
-        // A billing run inserts every charge in one transaction, so a whole batch
-        // shares created_at down to the microsecond. Break those ties on a fixed
-        // ascending key so the rows inside a batch don't shuffle between renders.
-        const subA = data.subscribers.find((s) => s.id === a.subscriber_id)?.name ?? "";
-        const subB = data.subscribers.find((s) => s.id === b.subscriber_id)?.name ?? "";
-        return b.period_start.localeCompare(a.period_start) || subA.localeCompare(subB) || a.id.localeCompare(b.id);
-      });
-    }
-    return charges;
-  }, [data, searchQuery, sortColumn, sortDir]);
+  const filteredCharges = useMemo(
+    () => (data ? sortCharges(findCharges(data.charges, searchQuery, data), sortColumn, sortDir, data) : []),
+    [data, searchQuery, sortColumn, sortDir],
+  );
 
   // Page 1 whenever the filter or sort changes. Doing it from an effect meant
   // painting the old page number against the new results for one frame before
@@ -523,8 +483,7 @@ export default function SubscriptionPage() {
     setCurrentPage(1);
   }
 
-  const totalPages = Math.max(1, Math.ceil(filteredCharges.length / PAGE_SIZE));
-  const paginatedCharges = filteredCharges.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const paged = pageOf(filteredCharges, currentPage, PAGE_SIZE);
 
   // One object so six call sites do not each repeat three props.
   const sortHeaderProps = { sortColumn, sortDir, onSort: handleSort };
@@ -851,6 +810,27 @@ export default function SubscriptionPage() {
 
   // null is what "None" sends. It was undefined, which JSON drops, so choosing
   // None arrived as an empty update and the card stayed attached.
+  async function handleEditCharge(chargeId: string, change: ChargeEdit): Promise<boolean> {
+    if (!requireEdit()) return false;
+    try {
+      await apiUpdateCharge(chargeId, change);
+      toast.success("Charge updated");
+      await reload();
+      return true;
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to update");
+      return false;
+    }
+  }
+  function confirmRemoveCharge(charge: ChargeRecord) {
+    const amount = `\u00a5${Number(charge.total_cny).toFixed(2)}`;
+    setConfirmDelete({
+      type: "charge", id: charge.id, name: chargeTitle(charge),
+      detail: charge.paid
+        ? `Remove this settled charge of ${amount}? The wallet entry that paid it stays, so that balance will no longer match what it paid for. You can undo this.`
+        : `Remove this charge of ${amount}? You can undo this.`,
+    });
+  }
   async function handleSetChargePaymentMethod(chargeId: string, pmId: string | null) {
     if (!requireEdit()) return;
     try {
@@ -950,18 +930,16 @@ export default function SubscriptionPage() {
   function chargeCard(charge: ChargeRecord) {
     const own = data!.payment_methods.find((p) => p.id === charge.payment_method_id);
     if (own) return { pm: own, inherited: false };
-    const sub = data!.subscriptions.find((x) => x.subscriber_id === charge.subscriber_id && x.service_id === charge.service_id);
-    const fromSub = data!.payment_methods.find((p) => p.id === sub?.payment_method_id);
+    const fromSub = subscriptionCard(charge);
     return { pm: fromSub, inherited: !!fromSub };
   }
 
-  function chargeBillingDate(charge: ChargeRecord) {
-    // Stored wins. Deriving is the fallback for rows written before it was kept,
-    // and it fails outright when the subscription behind them is gone.
-    if (charge.billing_date) return charge.billing_date;
-    const sub = data!.subscriptions.find((s) => s.subscriber_id === charge.subscriber_id && s.service_id === charge.service_id);
-    return billingDate(charge.period_start, sub?.start_date);
+  function subscriptionCard(charge: ChargeRecord) {
+    const sub = data!.subscriptions.find((x) => x.subscriber_id === charge.subscriber_id && x.service_id === charge.service_id);
+    return data!.payment_methods.find((p) => p.id === sub?.payment_method_id);
   }
+
+  const chargeTitle = (charge: ChargeRecord) => `${personLabel(charge.subscriber_id) ?? "?"} - ${chargeName(charge, data!.services)}`;
 
   /** A person's ledger, newest first. */
   function walletEntriesFor(subscriberId: string) {
@@ -1082,8 +1060,8 @@ export default function SubscriptionPage() {
       {/* Stats */}
       <div className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-4">
         {[
-          { label: "Paid", value: summary.totalPaid.toFixed(2), prefix: "¥", icon: Check, iconBg: "bg-emerald-500/15", iconColor: "text-emerald-600 dark:text-emerald-400", color: "text-emerald-600 dark:text-emerald-400", glowClass: "glass-card-emerald", rateEntries: null as [string, number][] | null },
-          { label: "Unpaid", value: summary.totalUnpaid.toFixed(2), prefix: "¥", icon: Clock, iconBg: "bg-amber-500/15", iconColor: "text-amber-600 dark:text-amber-400", color: "text-amber-600 dark:text-amber-400", glowClass: "glass-card-amber", rateEntries: null as [string, number][] | null },
+          { label: "Paid", value: summary.totalPaid.toFixed(2), prefix: "¥", icon: Check, iconBg: "bg-emerald-500/15", iconColor: "text-emerald-700 dark:text-emerald-400", color: "text-emerald-700 dark:text-emerald-400", glowClass: "glass-card-emerald", rateEntries: null as [string, number][] | null },
+          { label: "Unpaid", value: summary.totalUnpaid.toFixed(2), prefix: "¥", icon: Clock, iconBg: "bg-amber-500/15", iconColor: "text-amber-700 dark:text-amber-400", color: "text-amber-700 dark:text-amber-400", glowClass: "glass-card-amber", rateEntries: null as [string, number][] | null },
           { label: "Active", value: String(summary.activeSubs), prefix: null as string | null, icon: Receipt, iconBg: "bg-blue-500/15", iconColor: "text-blue-600 dark:text-blue-400", color: "text-blue-600 dark:text-blue-400", glowClass: "glass-card-blue", rateEntries: null as [string, number][] | null },
           { label: latest ? (latest.source === "live" ? "Live rate" : "Last known rate") : "Avg rate", value: null as string | null, prefix: null as string | null, icon: TrendingUp, iconBg: "bg-purple-500/15", iconColor: "text-purple-600 dark:text-purple-400", color: "text-purple-600 dark:text-purple-400", glowClass: "glass-card-purple", rateEntries: latest ? Object.entries(latest.rates) : Object.keys(summary.avgRates).length > 0 ? Object.entries(summary.avgRates).map(([cur, rate]) => [cur, Number(rate.toFixed(4))] as [string, number]) : null },
         ].map((stat) => (
@@ -1120,7 +1098,7 @@ export default function SubscriptionPage() {
 
       {/* Tabs */}
       <div>
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between mb-6">
+        <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           {/* Six text labels cannot fit 375px. The phone gets the bottom bar
               instead of a strip that scrolls sideways. */}
           <Tabs value={activeTab} onValueChange={(val) => setActiveTab(val as string)} className="hidden sm:block">
@@ -1181,12 +1159,12 @@ export default function SubscriptionPage() {
                 <span className="text-sm text-muted-foreground">Generate charges for</span>
                 <MonthPicker value={billMonth} onChange={setBillMonth} />
                 {latest && (
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     {Object.entries(latest.rates).map(([cur, rate]) => (
                       <Badge key={cur} variant="secondary" className="tabular-nums text-xs">{cur} {rate}</Badge>
                     ))}
                     {latest.source === "live"
-                      ? <span className="text-[10px] text-emerald-600 dark:text-emerald-400" title="Today's rate. Each month generated is priced at its own.">LIVE</span>
+                      ? <span className="text-[10px] text-emerald-700 dark:text-emerald-400" title="Today's rate. Each month generated is priced at its own.">LIVE</span>
                       : <span className="text-[10px] text-muted-foreground" title="Today's could not be had. Each month generated is priced at its own.">LAST KNOWN</span>}
                     {latest.markup !== 1 && (
                       <span className="text-[10px] text-muted-foreground" title="Settlement rate = mid-market x this, covering the CNH/CNY gap, card spread and transfer fees">
@@ -1239,7 +1217,7 @@ export default function SubscriptionPage() {
                                 >
                                   <option value="">No card</option>
                                   {(data.payment_methods ?? []).map((pm) => (
-                                    <option key={pm.id} value={pm.id}>{pm.label || `${CARD_TYPE_LABELS[pm.card_type]} ****${pm.last4}`}</option>
+                                    <option key={pm.id} value={pm.id}>{cardName(pm)}</option>
                                   ))}
                                 </select>
                               ) : (
@@ -1328,7 +1306,7 @@ export default function SubscriptionPage() {
                 {/* Nine columns cannot fit a phone, and a table that scrolls
                     sideways hides half its own data. Desktop keeps the table;
                     the phone gets the card list below. */}
-                <div className="hidden sm:block">
+                <div className="hidden overflow-x-auto sm:block">
                   <table className="w-full text-sm">
                     <thead className="border-b">
                       <tr>
@@ -1345,22 +1323,22 @@ export default function SubscriptionPage() {
                       </tr>
                     </thead>
                     <tbody>
-                        {paginatedCharges.map((charge) => {
+                        {paged.rows.map((charge) => {
                           const subscriber = data.subscribers.find((s) => s.id === charge.subscriber_id);
                           const name = chargeName(charge, data.services);
                           return (
                             <tr key={charge.id} className="border-b transition-colors last:border-0 hover:bg-muted/30">
                               <td className="px-3 py-2.5"><div className="flex items-center gap-2"><PersonAvatar name={subscriber?.name ?? "?"} index={data.subscribers.findIndex((s) => s.id === charge.subscriber_id)} /><span className="font-medium text-sm">{subscriber?.name ?? "?"}</span></div></td>
                               <td className="px-3 py-2.5"><div className="flex items-center gap-2"><ServiceIcon name={name} /><span className="text-sm">{name}</span></div></td>
-                              <td className="px-3 py-2.5 text-xs tabular-nums text-muted-foreground">{chargeBillingDate(charge)}</td>
-                              <td className="px-3 py-2.5 text-xs tabular-nums text-muted-foreground">{charge.created_at?.slice(0, 10) ?? "—"}</td>
-                              <td className="px-3 py-2.5 text-xs tabular-nums text-muted-foreground">{charge.monthly_cost} {charge.currency}</td>
-                              <td className="px-3 py-2.5 text-xs tabular-nums text-muted-foreground">{charge.exchange_rate}</td>
+                              <td className="whitespace-nowrap px-3 py-2.5 text-xs tabular-nums text-muted-foreground">{chargeDate(charge, data.subscriptions)}</td>
+                              <td className="whitespace-nowrap px-3 py-2.5 text-xs tabular-nums text-muted-foreground">{charge.created_at ? dayInSG(charge.created_at) : "—"}</td>
+                              <td className="whitespace-nowrap px-3 py-2.5 text-xs tabular-nums text-muted-foreground">{charge.monthly_cost} {charge.currency}</td>
+                              <td className="whitespace-nowrap px-3 py-2.5 text-xs tabular-nums text-muted-foreground">{charge.exchange_rate}</td>
                               <td className="px-3 py-2.5"><Money value={Number(charge.total_cny)} /></td>
                               <td className="px-3 py-2.5">
                                 {canEdit ? (
                                   <div className="flex items-center gap-1.5">
-                                    <span title={chargeHistory(charge) || undefined} className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium ${charge.paid ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : "bg-amber-500/10 text-amber-600 dark:text-amber-400"}`}>
+                                    <span title={chargeHistory(charge) || undefined} className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium ${charge.paid ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" : "bg-amber-500/10 text-amber-700 dark:text-amber-400"}`}>
                                       {charge.paid ? "Paid" : "Unpaid"}
                                     </span>
                                     {(() => {
@@ -1374,7 +1352,7 @@ export default function SubscriptionPage() {
                                     )}
                                   </div>
                                 ) : (
-                                  <span title={chargeHistory(charge) || undefined} className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium ${charge.paid ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : "bg-amber-500/10 text-amber-600 dark:text-amber-400"}`}>
+                                  <span title={chargeHistory(charge) || undefined} className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium ${charge.paid ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" : "bg-amber-500/10 text-amber-700 dark:text-amber-400"}`}>
                                     {charge.paid ? "Paid" : "Unpaid"}
                                   </span>
                                 )}
@@ -1392,7 +1370,7 @@ export default function SubscriptionPage() {
                                       >
                                         <option value="">None</option>
                                         {(data.payment_methods ?? []).map((pm) => (
-                                          <option key={pm.id} value={pm.id}>{pm.label || `${CARD_TYPE_LABELS[pm.card_type]} ****${pm.last4}`}</option>
+                                          <option key={pm.id} value={pm.id}>{cardName(pm)}</option>
                                         ))}
                                       </select>
                                     </div>
@@ -1400,14 +1378,14 @@ export default function SubscriptionPage() {
                                     <button onClick={() => setPayChargeMethodOpen(charge.id)} className="rounded px-1 py-0.5 transition-colors hover:bg-muted/50">
                                       {(() => {
                                         const { pm, inherited } = chargeCard(charge);
-                                        return <span className={inherited ? "opacity-60" : ""} title={inherited ? "From the subscription" : undefined}><PaymentMethodBadge pm={pm} /></span>;
+                                        return <span title={inherited ? "From the subscription" : undefined}><PaymentMethodBadge pm={pm} /></span>;
                                       })()}
                                     </button>
                                   )
                                 ) : (
                                   (() => {
                                     const { pm, inherited } = chargeCard(charge);
-                                    return <span className={inherited ? "opacity-60" : ""} title={inherited ? "From the subscription" : undefined}><PaymentMethodBadge pm={pm} /></span>;
+                                    return <span title={inherited ? "From the subscription" : undefined}><PaymentMethodBadge pm={pm} /></span>;
                                   })()
                                 )}
                               </td>
@@ -1422,12 +1400,7 @@ export default function SubscriptionPage() {
                                     ) : (
                                       <>
                                         <button onClick={() => { setEditingChargeId(charge.id); setEditingChargeNote(charge.note ?? ""); }} className="h-7 w-7 flex items-center justify-center rounded-md hover:bg-muted transition-colors"><Edit2 className="h-3 w-3 text-muted-foreground" /></button>
-                                        <button onClick={() => setConfirmDelete({
-                                          type: "charge", id: charge.id, name: `${subscriber?.name} - ${name}`,
-                                          detail: charge.paid
-                                            ? `Remove this settled charge of ${"\u00a5"}${Number(charge.total_cny).toFixed(2)}? The wallet entry that paid it stays, so that balance will no longer match what it paid for. You can undo this.`
-                                            : `Remove this charge of ${"\u00a5"}${Number(charge.total_cny).toFixed(2)}? You can undo this.`,
-                                        })} className="h-7 w-7 flex items-center justify-center rounded-md hover:bg-muted transition-colors"><Trash2 className="h-3 w-3 text-muted-foreground" /></button>
+                                        <button onClick={() => confirmRemoveCharge(charge)} className="h-7 w-7 flex items-center justify-center rounded-md hover:bg-muted transition-colors"><Trash2 className="h-3 w-3 text-muted-foreground" /></button>
                                       </>
                                     )}
                                   </div>
@@ -1441,7 +1414,7 @@ export default function SubscriptionPage() {
                 </div>
 
                 <div className="divide-y sm:hidden">
-                  {paginatedCharges.map((charge) => {
+                  {paged.rows.map((charge) => {
                     const subscriber = data.subscribers.find((s) => s.id === charge.subscriber_id);
                     const name = chargeName(charge, data.services);
                     const by = paidBy(charge);
@@ -1453,13 +1426,13 @@ export default function SubscriptionPage() {
                             <div className="min-w-0">
                               <div className="truncate text-sm font-medium">{name}</div>
                               <div className="truncate text-xs text-muted-foreground">
-                                {subscriber?.name ?? "?"} {"\u00b7"} {chargeBillingDate(charge)}
+                                {subscriber?.name ?? "?"} {"\u00b7"} {chargeDate(charge, data.subscriptions)}
                               </div>
                             </div>
                           </div>
                           <div className="flex shrink-0 flex-col items-end gap-1">
                             <Money value={Number(charge.total_cny)} size="sm" />
-                            <span className={`rounded-md px-1.5 py-0.5 text-[10px] font-medium ${charge.paid ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : "bg-amber-500/10 text-amber-600 dark:text-amber-400"}`}>
+                            <span className={`rounded-md px-1.5 py-0.5 text-[10px] font-medium ${charge.paid ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" : "bg-amber-500/10 text-amber-700 dark:text-amber-400"}`}>
                               {charge.paid ? "Paid" : "Unpaid"}
                             </span>
                           </div>
@@ -1470,6 +1443,7 @@ export default function SubscriptionPage() {
                           {charge.note && <span className="truncate">{charge.note}</span>}
                           {canEdit && (
                             <span className="ml-auto">
+                              <MiniAction onClick={() => setEditingCharge(charge)}>edit</MiniAction>
                               <MiniAction onClick={() => charge.paid ? handleUnsettle(charge) : openSettle(charge)}>
                                 {charge.paid ? "reverse" : "settle"}
                               </MiniAction>
@@ -1480,15 +1454,15 @@ export default function SubscriptionPage() {
                     );
                   })}
                 </div>
-                {totalPages > 1 && (
-                  <div className="flex items-center justify-between border-t px-3 py-2 text-xs text-muted-foreground">
-                    <span>{(currentPage - 1) * PAGE_SIZE + 1}{"\u2013"}{Math.min(currentPage * PAGE_SIZE, filteredCharges.length)} of {filteredCharges.length}</span>
-                    <div className="flex gap-1">
-                      <button className="h-7 w-7 flex items-center justify-center rounded-md hover:bg-muted disabled:opacity-30 transition-colors" disabled={currentPage === 1} onClick={() => setCurrentPage((p) => p - 1)}><ChevronLeft className="h-3.5 w-3.5" /></button>
-                      {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
-                        <button key={page} onClick={() => setCurrentPage(page)} className={`h-7 w-7 flex items-center justify-center rounded-md text-xs transition-colors ${currentPage === page ? "bg-foreground text-background font-medium" : "hover:bg-muted"}`}>{page}</button>
+                {paged.pages > 1 && (
+                  <div className="flex flex-wrap items-center justify-between gap-1 border-t px-3 py-2 text-xs text-muted-foreground">
+                    <span>{paged.from}{"\u2013"}{paged.to} of {filteredCharges.length}</span>
+                    <div className="flex flex-wrap gap-1">
+                      <button className="h-7 w-7 flex items-center justify-center rounded-md hover:bg-muted disabled:opacity-30 transition-colors" disabled={paged.page === 1} onClick={() => setCurrentPage(paged.page - 1)}><ChevronLeft className="h-3.5 w-3.5" /></button>
+                      {Array.from({ length: paged.pages }, (_, i) => i + 1).map((page) => (
+                        <button key={page} onClick={() => setCurrentPage(page)} className={`h-7 w-7 flex items-center justify-center rounded-md text-xs transition-colors ${paged.page === page ? "bg-foreground text-background font-medium" : "hover:bg-muted"}`}>{page}</button>
                       ))}
-                      <button className="h-7 w-7 flex items-center justify-center rounded-md hover:bg-muted disabled:opacity-30 transition-colors" disabled={currentPage === totalPages} onClick={() => setCurrentPage((p) => p + 1)}><ChevronRight className="h-3.5 w-3.5" /></button>
+                      <button className="h-7 w-7 flex items-center justify-center rounded-md hover:bg-muted disabled:opacity-30 transition-colors" disabled={paged.page === paged.pages} onClick={() => setCurrentPage(paged.page + 1)}><ChevronRight className="h-3.5 w-3.5" /></button>
                     </div>
                   </div>
                 )}
@@ -1547,29 +1521,29 @@ export default function SubscriptionPage() {
                       </div>
                       <div className="flex items-start gap-5 sm:gap-6">
                         {unpaid > 0 && (
-                          <div className="flex flex-col items-end gap-0.5 text-amber-600 dark:text-amber-400">
+                          <div className="flex flex-col items-end gap-0.5 text-amber-700 dark:text-amber-400">
                             <Money value={unpaid} size="lg" />
                             {canEdit ? (
                               <MiniAction onClick={() => openSettleAll(subscriber.id)}>settle all</MiniAction>
                             ) : (
-                              <span className="px-1.5 text-[11px] opacity-70">unpaid</span>
+                              <span className="px-1.5 text-[11px] text-muted-foreground">unpaid</span>
                             )}
                           </div>
                         )}
                         {paid > 0 && (
-                          <div className="flex flex-col items-end gap-0.5 text-emerald-600 dark:text-emerald-400">
+                          <div className="flex flex-col items-end gap-0.5 text-emerald-700 dark:text-emerald-400">
                             <Money value={paid} size="lg" />
-                            <span className="px-1.5 text-[11px] opacity-70">paid</span>
+                            <span className="px-1.5 text-[11px] text-muted-foreground">paid</span>
                           </div>
                         )}
                         {canEdit && (
                           <button
                             onClick={() => { setWalletOpen(subscriber.id); setWalletForm({ amount: 0, kind: "topup", note: "" }); }}
-                            className={`flex flex-col items-end gap-0.5 rounded-md px-1.5 py-0.5 transition-colors hover:bg-muted ${balance < 0 ? "text-amber-600 dark:text-amber-400" : "text-foreground"}`}
+                            className={`flex flex-col items-end gap-0.5 rounded-md px-1.5 py-0.5 transition-colors hover:bg-muted ${balance < 0 ? "text-amber-700 dark:text-amber-400" : "text-foreground"}`}
                             title={ledger.length ? `${ledger.length} wallet ${ledger.length === 1 ? "entry" : "entries"}` : "No wallet entries yet"}
                           >
                             <Money value={balance} size="lg" />
-                            <span className="text-[11px] font-medium opacity-70">
+                            <span className="text-[11px] font-medium text-muted-foreground">
                               {walletId !== subscriber.id
                                 ? `${personLabel(walletId)}\u2019s wallet`
                                 : `wallet${ledger.length ? ` (${ledger.length})` : ""}`}
@@ -1589,7 +1563,7 @@ export default function SubscriptionPage() {
                                 <div className="min-w-0">
                                   <div className="truncate">{name}</div>
                                   <div className="meta-row flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
-                                    <span className="tabular-nums">{chargeBillingDate(charge)}</span>
+                                    <span className="tabular-nums">{chargeDate(charge, data.subscriptions)}</span>
                                     {charge.note && <span className="truncate">{charge.note}</span>}
                                   </div>
                                 </div>
@@ -1600,11 +1574,11 @@ export default function SubscriptionPage() {
                                 <span className="hidden text-xs text-muted-foreground tabular-nums sm:inline">{charge.monthly_cost} {charge.currency}</span>
                                 <Money value={Number(charge.total_cny)} />
                                 {canEdit ? (
-                                  <button onClick={() => charge.paid ? handleUnsettle(charge) : openSettle(charge)} className={`text-xs font-medium px-2 py-0.5 rounded-md transition-colors ${charge.paid ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20" : "bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20"}`}>
+                                  <button onClick={() => charge.paid ? handleUnsettle(charge) : openSettle(charge)} className={`text-xs font-medium px-2 py-0.5 rounded-md transition-colors ${charge.paid ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20" : "bg-amber-500/10 text-amber-700 dark:text-amber-400 hover:bg-amber-500/20"}`}>
                                     {charge.paid ? "Paid" : "Unpaid"}
                                   </button>
                                 ) : (
-                                  <span className={`text-xs font-medium px-2 py-0.5 rounded-md ${charge.paid ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : "bg-amber-500/10 text-amber-600 dark:text-amber-400"}`}>
+                                  <span className={`text-xs font-medium px-2 py-0.5 rounded-md ${charge.paid ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" : "bg-amber-500/10 text-amber-700 dark:text-amber-400"}`}>
                                     {charge.paid ? "Paid" : "Unpaid"}
                                   </span>
                                 )}
@@ -1649,7 +1623,7 @@ export default function SubscriptionPage() {
                         </div>
                       </div>
                       {pm.is_default && (
-                        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+                        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
                           <Star className="h-2.5 w-2.5" /> Default
                         </span>
                       )}
@@ -1757,7 +1731,7 @@ export default function SubscriptionPage() {
                     <div className="text-xs text-muted-foreground tabular-nums">
                       {data.charges.length} charge{data.charges.length === 1 ? "" : "s"}
                       {" \u00b7 "}
-                      {"\u00a5"}{data.charges.reduce((t, c) => t + Number(c.total_cny), 0).toFixed(2)}
+                      {"\u00a5"}{sumCNY(data.charges.map((c) => c.total_cny)).toFixed(2)}
                       {" \u00b7 "}
                       {data.charges.filter((c) => c.paid).length} already settled
                     </div>
@@ -1767,7 +1741,7 @@ export default function SubscriptionPage() {
                     size="sm"
                     className="h-8 text-destructive hover:bg-destructive/10"
                     onClick={() => {
-                      const total = data.charges.reduce((t, c) => t + Number(c.total_cny), 0);
+                      const total = sumCNY(data.charges.map((c) => c.total_cny));
                       const settled = data.charges.filter((c) => c.paid).length;
                       setConfirmDelete({
                         type: "all-charges", id: "", name: "all charges",
@@ -2125,7 +2099,7 @@ export default function SubscriptionPage() {
                   )}
                   <div className="flex items-baseline justify-between rounded-md border bg-muted/50 px-3 py-2.5">
                     <span className="text-xs text-muted-foreground">{shared ? `Balance of ${whose(walletId)}` : "Balance"}</span>
-                    <span className={`tabular-nums text-xl font-bold ${bal < 0 ? "text-amber-600 dark:text-amber-400" : ""}`}>
+                    <span className={`tabular-nums text-xl font-bold ${bal < 0 ? "text-amber-700 dark:text-amber-400" : ""}`}>
                       {"\u00a5 "}{bal.toFixed(2)}
                     </span>
                   </div>
@@ -2145,15 +2119,15 @@ export default function SubscriptionPage() {
                               </div>
                               {ch && (
                                 <div className="mt-0.5 truncate text-muted-foreground">
-                                  {chargeName(ch, data.services)}{" "}<span className="tabular-nums opacity-70">{ch.period_start}</span>
+                                  {chargeName(ch, data.services)}{" "}<span className="tabular-nums">{ch.period_start}</span>
                                   {owedBy && owedBy.id !== walletId && (
-                                    <span className="ml-1 text-amber-600 dark:text-amber-400">for {owedBy.name}</span>
+                                    <span className="ml-1 text-amber-700 dark:text-amber-400">for {owedBy.name}</span>
                                   )}
                                 </div>
                               )}
                               {e.note && <div className="mt-0.5 truncate text-muted-foreground">{e.note}</div>}
                             </div>
-                            <span className={`shrink-0 tabular-nums font-semibold ${Number(e.amount_cny) < 0 ? "text-amber-600 dark:text-amber-400" : "text-emerald-600 dark:text-emerald-400"}`}>
+                            <span className={`shrink-0 tabular-nums font-semibold ${Number(e.amount_cny) < 0 ? "text-amber-700 dark:text-amber-400" : "text-emerald-700 dark:text-emerald-400"}`}>
                               {Number(e.amount_cny) > 0 ? "+" : ""}{Number(e.amount_cny).toFixed(2)}
                             </span>
                           </div>
@@ -2209,6 +2183,19 @@ export default function SubscriptionPage() {
           </div>
         </DialogContent>
       </Dialog>
+
+      {editingCharge && (
+        <EditCharge
+          key={editingCharge.id}
+          charge={editingCharge}
+          title={chargeTitle(editingCharge)}
+          cards={(data.payment_methods ?? []).map((pm) => ({ id: pm.id, name: cardName(pm) }))}
+          inherited={cardName(subscriptionCard(editingCharge))}
+          onSave={(change) => handleEditCharge(editingCharge.id, change)}
+          onDelete={() => { setEditingCharge(null); confirmRemoveCharge(editingCharge); }}
+          onClose={() => setEditingCharge(null)}
+        />
+      )}
 
       <ConfirmDialog
         open={!!confirmDelete}

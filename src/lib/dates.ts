@@ -41,6 +41,16 @@ export function addMonths(day: string, months: number): string {
   return `${year}-${String(month).padStart(2, "0")}-${String(date).padStart(2, "0")}`;
 }
 
+/** The day a month's charge falls on: the subscription's start day in that month, or
+ *  the month's last when it is shorter, so a 31 January start bills on 28 February.
+ *  With no start day to read it from, the bare month. */
+export function billingDate(month: string, startDate?: string | null): string {
+  const [y, m] = month.split("-").map(Number);
+  const day = Number(startDate?.slice(8, 10));
+  if (!y || !m || !day) return month;
+  return `${month}-${String(Math.min(day, daysIn(y, m))).padStart(2, "0")}`;
+}
+
 /** A real calendar day, YYYY-MM-DD: 2026-02-30 has the shape and is not one, and
  *  neither is 2026-13-01, which is no date at all -- asking that for its ISO form
  *  throws. */
