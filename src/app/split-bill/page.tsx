@@ -16,7 +16,6 @@ import {
   addSubscription as apiAddSubscription,
   updateSubscription as apiUpdateSubscription,
   deleteSubscription as apiDeleteSubscription,
-  addCharge as apiAddCharge,
   updateCharge as apiUpdateCharge,
   deleteCharge as apiDeleteCharge,
   restoreCharge as apiRestoreCharge,
@@ -24,6 +23,8 @@ import {
   settleCharge as apiSettleCharge,
   settlePerson as apiSettlePerson,
   unsettleCharge as apiUnsettleCharge,
+  resumed,
+  sumCNY,
   walletBalance,
   walletOf,
   payersFrom,
@@ -51,6 +52,7 @@ import {
 
 import { SG_TZ, todayInSG } from "@/lib/dates";
 import { toCSV } from "@/lib/csv";
+import { askRates, type RateAnswer } from "@/lib/manual-charge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NumberInput } from "@/components/ui/number-input";
@@ -70,14 +72,12 @@ import {
   Zap, Pause, Play, Receipt, Lock, CreditCard, Star, RotateCw,
 } from "lucide-react";
 import { PaidByPerson, SpendingByService } from "@/components/charts/spending-bars";
+import { AddCharge } from "@/components/split-bill/add-charge";
 
 const PAGE_SIZE = 20;
 
 // Columns where the first click should show the newest rows, not the oldest.
 const DATE_COLUMNS = new Set(["date", "month"]);
-
-// Chosen in the service dropdown to bill something that has no service behind it.
-const ONE_OFF = "__one_off__";
 
 /** The "pays from" select's value for a person's own wallet: Base UI's select
  *  wants a string, and no person's id is this. */
@@ -299,23 +299,6 @@ function formatCardInput(value: string): string {
 // ═══════════════════════════════════════════════════════════════════════
 // Main page
 // ═══════════════════════════════════════════════════════════════════════
-/** Shown only in the instant before the live rate arrives, then overwritten.
- *  It used to be 7.25 -- a rate the FX route's own notes record as sitting 8%
- *  above the market, and which fourteen charges were once billed at. The form
- *  opens on SGD, so the placeholder is an SGD-shaped number now. */
-const RATE_PLACEHOLDER = 5.3;
-
-const emptyChargeForm = () => ({
-  subscriberId: "",
-  serviceId: "",
-  date: todayInSG(),
-  exchangeRate: RATE_PLACEHOLDER,
-  note: "",
-  label: "",
-  amount: 0,
-  currency: "SGD" as Currency,
-});
-
 /** Declared out here rather than inside the page. A component defined during
  *  render is a new type on every pass, so React unmounts the old one and
  *  mounts a fresh one instead of updating it -- losing any state it held and
@@ -364,7 +347,6 @@ export default function SubscriptionPage() {
   const [activeTab, setActiveTab] = useState("charges");
   const [moreOpen, setMoreOpen] = useState(false);
   const [addSubOpen, setAddSubOpen] = useState(false);
-  const [addChargeOpen, setAddChargeOpen] = useState(false);
   const [editServiceOpen, setEditServiceOpen] = useState(false);
   const [editingService, setEditingService] = useState<Service | null>(null);
   const [newSubscriberName, setNewSubscriberName] = useState("");
@@ -386,10 +368,8 @@ export default function SubscriptionPage() {
   const [editingSubscriberName, setEditingSubscriberName] = useState("");
 
   const [subForm, setSubForm] = useState({ subscriberId: "", serviceId: "", startDate: todayInSG(), note: "" });
-  const [chargeForm, setChargeForm] = useState(emptyChargeForm());
-  const [liveRates, setLiveRates] = useState<Record<string, number> | null>(null);
-  // How far the settlement rate sits above mid-market, so the adjustment is visible.
-  const [fxMarkup, setFxMarkup] = useState<number | null>(null);
+  // The latest rates, for show: a bill and a charge are each priced at their own day's.
+  const [latest, setLatest] = useState<RateAnswer | null>(null);
 
   // Payment methods
   const [settleFor, setSettleFor] = useState<ChargeRecord | null>(null);
@@ -399,6 +379,7 @@ export default function SubscriptionPage() {
   const [settling, setSettling] = useState(false);
   const [walletOpen, setWalletOpen] = useState<string | null>(null);
   const [walletForm, setWalletForm] = useState({ amount: 0, kind: "topup" as WalletKind, note: "" });
+  const [posting, setPosting] = useState(false);
   const [addPmOpen, setAddPmOpen] = useState(false);
   const [editingPm, setEditingPm] = useState<PaymentMethod | null>(null);
   // Cardholder names and expiry dates, by card: editors only, asked of the server.
@@ -452,24 +433,10 @@ export default function SubscriptionPage() {
     return () => { alive = false; };
   }, [canEdit, cards]);
 
-  // Fetch live exchange rates
   useEffect(() => {
-    fetch("/api/exchange-rate")
-      .then((r) => r.json())
-      .then((payload) => {
-        const rates = payload?.rates;
-        if (rates && !payload.error) {
-          setLiveRates(rates);
-          setFxMarkup(typeof payload.markup === "number" ? payload.markup : null);
-          // Only seeds the manual charge form; the billing run asks the server for
-          // the rate of whichever month it is generating. Seeded from the form's
-          // own currency -- it defaults to SGD, and seeding it with the USD rate
-          // priced a one-off SGD charge about 29% high unless the picker was
-          // touched.
-          setChargeForm((f) => (rates[f.currency] ? { ...f, exchangeRate: rates[f.currency] } : f));
-        }
-      })
-      .catch(() => {});
+    let alive = true;
+    askRates().then((answer) => { if (alive) setLatest(answer); });
+    return () => { alive = false; };
   }, []);
 
   useEffect(() => {
@@ -490,8 +457,8 @@ export default function SubscriptionPage() {
   // ─── Summary ──────────────────────────────────────────────────────
   const summary = useMemo(() => {
     if (!data) return { totalPaid: 0, totalUnpaid: 0, activeSubs: 0, avgRates: {} as Record<string, number> };
-    const totalPaid = data.charges.filter((c) => c.paid).reduce((s, c) => s + Number(c.total_cny), 0);
-    const totalUnpaid = data.charges.filter((c) => !c.paid).reduce((s, c) => s + Number(c.total_cny), 0);
+    const totalPaid = sumCNY(data.charges.filter((c) => c.paid).map((c) => c.total_cny));
+    const totalUnpaid = sumCNY(data.charges.filter((c) => !c.paid).map((c) => c.total_cny));
     const activeSubs = data.subscriptions.filter((s) => s.active).length;
     const rateByCurrency: Record<string, number[]> = {};
     for (const c of data.charges) {
@@ -608,9 +575,11 @@ export default function SubscriptionPage() {
   // sits there as if nothing had been asked of it.
   async function handleToggleSubscription(sub: Subscription) {
     if (!requireEdit()) return;
+    const change = sub.active ? { active: false } : resumed(sub);
     try {
-      await apiUpdateSubscription(sub.id, { active: !sub.active });
-      toast.success(sub.active ? "Paused" : "Activated");
+      await apiUpdateSubscription(sub.id, change);
+      const from = "start_date" in change ? change.start_date?.slice(0, 7) : undefined;
+      toast.success(sub.active ? "Paused" : `Activated${from ? `. Billed from ${from}, not for the months it was paused` : ""}`);
       await reload();
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : "Failed to update");
@@ -728,6 +697,8 @@ export default function SubscriptionPage() {
   async function handleSaveService() {
     if (!requireEdit()) return;
     if (!editingService) return;
+    // At no cost it would be charged at nothing each month, which no wallet can settle.
+    if (!editingService.name.trim() || !(editingService.monthly_cost > 0)) { toast.error("A service needs a name and a monthly cost"); return; }
     const exists = data!.services.find((s) => s.id === editingService.id);
     try {
       if (exists) {
@@ -754,63 +725,6 @@ export default function SubscriptionPage() {
   }
 
   // ─── Charge actions ──────────────────────────────────────────────
-  /** Price a backdated charge at the rate that held then, the same way the monthly
-   *  run does. Without this, adding March's charge in September quietly applies
-   *  September's rate. */
-  async function handleChargeDateChange(date: string) {
-    setChargeForm((f) => ({ ...f, date }));
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
-    const cur = chargeForm.serviceId === ONE_OFF
-      ? chargeForm.currency
-      : data!.services.find((s) => s.id === chargeForm.serviceId)?.currency;
-    if (!cur) return;
-    try {
-      const res = await fetch(`/api/exchange-rate?date=${date}`);
-      const payload = await res.json();
-      const rate = payload?.rates?.[cur];
-      if (rate) setChargeForm((f) => ({ ...f, exchangeRate: rate }));
-    } catch {
-      // Keep whatever rate is in the form; the user can still type one.
-    }
-  }
-
-  async function handleAddCharge() {
-    if (!requireEdit()) return;
-    const { subscriberId, serviceId, date, exchangeRate, note, label, amount, currency } = chargeForm;
-    if (!subscriberId || !serviceId || !date) { toast.error("Fill in all required fields"); return; }
-
-    const oneOff = serviceId === ONE_OFF;
-    const service = oneOff ? null : data!.services.find((s) => s.id === serviceId);
-    if (!oneOff && !service) return;
-    if (oneOff && (!label.trim() || !amount)) { toast.error("A one-off charge needs a name and an amount"); return; }
-
-    const cost = oneOff ? amount : Number(service!.monthly_cost);
-    const cur = oneOff ? currency : service!.currency;
-    const month = date.slice(0, 7); // YYYY-MM
-    const totalCny = Number((cost * exchangeRate).toFixed(2));
-    try {
-      const added = await apiAddCharge({
-        subscriber_id: subscriberId,
-        service_id: oneOff ? null : serviceId,
-        label: oneOff ? label.trim() : null,
-        period_start: month, period_end: month,
-        months: 1, monthly_cost: cost,
-        currency: cur, exchange_rate: exchangeRate,
-        total_cny: totalCny, paid: false, origin: "manual",
-        // The picker already knows the day; period_start only keeps the month.
-        billing_date: date,
-        note: note || "Manual",
-      });
-      setChargeForm(emptyChargeForm());
-      setAddChargeOpen(false);
-      toastWithAutoSettled("Charge added", added.auto_settled);
-      await reload();
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : JSON.stringify(err);
-      toast.error(`Failed: ${msg}`);
-    }
-  }
-
   function openSettle(charge: ChargeRecord) {
     if (!requireEdit()) return;
     setSettleFor(charge);
@@ -1022,7 +936,6 @@ export default function SubscriptionPage() {
   // id showed the id. These map a value back to what the item reads as.
   const personLabel = (id: string | null) => data!.subscribers.find((p) => p.id === id)?.name ?? null;
   const serviceLabel = (id: string | null) => {
-    if (id === ONE_OFF) return "One-off, not a service";
     const svc = data!.services.find((x) => x.id === id);
     return svc ? `${svc.name} (${svc.monthly_cost} ${svc.currency}/mo)` : null;
   };
@@ -1075,6 +988,7 @@ export default function SubscriptionPage() {
     // A top-up credits, anything else debits — the sign is implied by the kind so
     // there is no way to post a top-up that takes money away.
     const signed = kind === "topup" ? Math.abs(amount) : -Math.abs(amount);
+    setPosting(true);
     try {
       const posted = await apiAddWalletEntry({ subscriber_id: subscriberId, amount_cny: signed, kind, note: note.trim() || null });
       setWalletForm({ amount: 0, kind: "topup", note: "" });
@@ -1083,6 +997,8 @@ export default function SubscriptionPage() {
       await reload();
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : "Failed to post entry");
+    } finally {
+      setPosting(false);
     }
   }
 
@@ -1092,7 +1008,7 @@ export default function SubscriptionPage() {
       .filter((c) => c.subscriber_id === subscriberId)
       .sort((a, b) => (b.created_at ?? "").localeCompare(a.created_at ?? "") || b.period_start.localeCompare(a.period_start) || a.id.localeCompare(b.id));
   }
-  function subscriberUnpaid(subscriberId: string) { return subscriberCharges(subscriberId).filter((c) => !c.paid).reduce((s, c) => s + Number(c.total_cny), 0); }
+  function subscriberUnpaid(subscriberId: string) { return sumCNY(subscriberCharges(subscriberId).filter((c) => !c.paid).map((c) => c.total_cny)); }
 
   return (
     <div className="space-y-6 pb-24 sm:pb-0">
@@ -1169,7 +1085,7 @@ export default function SubscriptionPage() {
           { label: "Paid", value: summary.totalPaid.toFixed(2), prefix: "¥", icon: Check, iconBg: "bg-emerald-500/15", iconColor: "text-emerald-600 dark:text-emerald-400", color: "text-emerald-600 dark:text-emerald-400", glowClass: "glass-card-emerald", rateEntries: null as [string, number][] | null },
           { label: "Unpaid", value: summary.totalUnpaid.toFixed(2), prefix: "¥", icon: Clock, iconBg: "bg-amber-500/15", iconColor: "text-amber-600 dark:text-amber-400", color: "text-amber-600 dark:text-amber-400", glowClass: "glass-card-amber", rateEntries: null as [string, number][] | null },
           { label: "Active", value: String(summary.activeSubs), prefix: null as string | null, icon: Receipt, iconBg: "bg-blue-500/15", iconColor: "text-blue-600 dark:text-blue-400", color: "text-blue-600 dark:text-blue-400", glowClass: "glass-card-blue", rateEntries: null as [string, number][] | null },
-          { label: liveRates ? "Live rate" : "Avg rate", value: null as string | null, prefix: null as string | null, icon: TrendingUp, iconBg: "bg-purple-500/15", iconColor: "text-purple-600 dark:text-purple-400", color: "text-purple-600 dark:text-purple-400", glowClass: "glass-card-purple", rateEntries: liveRates ? Object.entries(liveRates).map(([cur, rate]) => [cur, rate] as [string, number]) : Object.keys(summary.avgRates).length > 0 ? Object.entries(summary.avgRates).map(([cur, rate]) => [cur, Number(rate.toFixed(4))] as [string, number]) : null },
+          { label: latest ? (latest.source === "live" ? "Live rate" : "Last known rate") : "Avg rate", value: null as string | null, prefix: null as string | null, icon: TrendingUp, iconBg: "bg-purple-500/15", iconColor: "text-purple-600 dark:text-purple-400", color: "text-purple-600 dark:text-purple-400", glowClass: "glass-card-purple", rateEntries: latest ? Object.entries(latest.rates) : Object.keys(summary.avgRates).length > 0 ? Object.entries(summary.avgRates).map(([cur, rate]) => [cur, Number(rate.toFixed(4))] as [string, number]) : null },
         ].map((stat) => (
           <div key={stat.label} className={`glass-card flex flex-col rounded-2xl p-4 sm:p-6 ${stat.glowClass}`}>
             <div className="mb-2 flex items-center gap-2 text-xs text-muted-foreground sm:mb-3 sm:gap-2.5 sm:text-sm">
@@ -1245,101 +1161,10 @@ export default function SubscriptionPage() {
                 )}
               </div>
               {canEdit && (
-                <>
-                  <Dialog open={addChargeOpen} onOpenChange={setAddChargeOpen}>
-                    <DialogTrigger render={<Button size="sm" className="h-8" />}>
-                      <Plus className="mr-1 h-3.5 w-3.5" /> Add charge
-                    </DialogTrigger>
-                    <DialogContent>
-                      <DialogHeader><DialogTitle>Add Manual Charge</DialogTitle></DialogHeader>
-                      <div className="grid gap-4 pt-2">
-                        <div className="grid gap-1.5">
-                          <Label className="text-xs text-muted-foreground">Subscriber</Label>
-                          <Select value={chargeForm.subscriberId} onValueChange={(val) => setChargeForm({ ...chargeForm, subscriberId: val as string })}>
-                            <SelectTrigger className="w-full h-9"><SelectValue placeholder="Select person">{(v: string | null) => personLabel(v) ?? "Select person"}</SelectValue></SelectTrigger>
-                            <SelectContent>
-                              {data.subscribers.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                        <div className="grid gap-1.5">
-                          <Label className="text-xs text-muted-foreground">Service</Label>
-                          <Select value={chargeForm.serviceId} onValueChange={(val) => {
-                            const svc = data.services.find((s) => s.id === val);
-                            const cur = val === ONE_OFF ? chargeForm.currency : svc?.currency;
-                            const rate = cur && liveRates?.[cur] ? liveRates[cur] : chargeForm.exchangeRate;
-                            setChargeForm({ ...chargeForm, serviceId: val as string, exchangeRate: rate });
-                          }}>
-                            <SelectTrigger className="w-full h-9"><SelectValue placeholder="Select service">{(v: string | null) => serviceLabel(v) ?? "Select service"}</SelectValue></SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value={ONE_OFF}>{"\u2014"} One-off, not a service {"\u2014"}</SelectItem>
-                              {data.services.map((s) => <SelectItem key={s.id} value={s.id}>{s.name} ({s.monthly_cost} {s.currency}/mo)</SelectItem>)}
-                            </SelectContent>
-                          </Select>
-                        </div>
-
-                        {chargeForm.serviceId === ONE_OFF && (
-                          <div className="grid gap-3 rounded-md border border-dashed px-3 py-3">
-                            <div className="grid gap-1.5">
-                              <Label className="text-xs text-muted-foreground">What for</Label>
-                              <Input className="h-9" value={chargeForm.label} onChange={(e) => setChargeForm({ ...chargeForm, label: e.target.value })} placeholder="e.g. ChatGPT credits top-up" autoFocus />
-                            </div>
-                            <div className="grid gap-3 sm:grid-cols-2">
-                              <div className="grid gap-1.5">
-                                <Label className="text-xs text-muted-foreground">Amount</Label>
-                                <NumberInput step="0.01" className="h-9" value={chargeForm.amount} onValueChange={(amount) => setChargeForm({ ...chargeForm, amount })} placeholder="0.00" />
-                              </div>
-                              <div className="grid gap-1.5">
-                                <Label className="text-xs text-muted-foreground">Currency</Label>
-                                <Select value={chargeForm.currency} onValueChange={(val) => {
-                                  const cur = val as Currency;
-                                  const rate = liveRates?.[cur] ?? chargeForm.exchangeRate;
-                                  setChargeForm({ ...chargeForm, currency: cur, exchangeRate: rate });
-                                }}>
-                                  <SelectTrigger className="w-full h-9"><SelectValue /></SelectTrigger>
-                                  <SelectContent>
-                                    {CURRENCIES.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
-                                  </SelectContent>
-                                </Select>
-                              </div>
-                            </div>
-                            <p className="text-xs text-muted-foreground">Recorded on its own. No service is created, and nothing recurs.</p>
-                          </div>
-                        )}
-                        <div className="grid gap-1.5">
-                          <Label className="text-xs text-muted-foreground">Date</Label>
-                          <Input type="date" className="h-9" value={chargeForm.date} onChange={(e) => handleChargeDateChange(e.target.value)} />
-                        </div>
-                        <div className="grid gap-3 sm:grid-cols-2">
-                          <div className="grid gap-1.5">
-                            <Label className="text-xs text-muted-foreground">Exchange rate (to CNY) {liveRates && <span className="text-emerald-600 dark:text-emerald-400">Live</span>}</Label>
-                            <NumberInput step="any" className="h-9" value={chargeForm.exchangeRate} onValueChange={(exchangeRate) => setChargeForm({ ...chargeForm, exchangeRate })} />
-                          </div>
-                          <div className="grid gap-1.5">
-                            <Label className="text-xs text-muted-foreground">Note</Label>
-                            <Input className="h-9" value={chargeForm.note} onChange={(e) => setChargeForm({ ...chargeForm, note: e.target.value })} placeholder="Optional" />
-                          </div>
-                        </div>
-                        {chargeForm.subscriberId && chargeForm.serviceId && (() => {
-                          const oneOff = chargeForm.serviceId === ONE_OFF;
-                          const service = data.services.find((s) => s.id === chargeForm.serviceId);
-                          if (!oneOff && !service) return null;
-                          const cost = oneOff ? chargeForm.amount : Number(service!.monthly_cost);
-                          const cur = oneOff ? chargeForm.currency : service!.currency;
-                          if (!cost) return null;
-                          const total = cost * chargeForm.exchangeRate;
-                          return (
-                            <div className="rounded-md border bg-muted/50 px-3 py-2.5 text-sm">
-                              <span className="text-muted-foreground">{cost} {cur} x {chargeForm.exchangeRate} = </span>
-                              <span className="text-lg font-bold tabular-nums">{"\u00a5 "}{total.toFixed(2)}</span>
-                            </div>
-                          );
-                        })()}
-                        <Button size="sm" onClick={handleAddCharge}>Add charge</Button>
-                      </div>
-                    </DialogContent>
-                  </Dialog>
-                </>
+                <AddCharge services={data.services} subscribers={data.subscribers} onAdded={async (settled) => {
+                  toastWithAutoSettled("Charge added", settled);
+                  await reload();
+                }} />
               )}
               <Button variant="outline" size="sm" className="h-8" onClick={() => exportToCSV(data.charges, data.services, data.subscribers, data.subscriptions)}><Download className="mr-1 h-3.5 w-3.5" /> CSV</Button>
             </div>
@@ -1355,15 +1180,17 @@ export default function SubscriptionPage() {
                 <Zap className="h-4 w-4 text-muted-foreground" />
                 <span className="text-sm text-muted-foreground">Generate charges for</span>
                 <MonthPicker value={billMonth} onChange={setBillMonth} />
-                {liveRates && (
+                {latest && (
                   <div className="flex items-center gap-2">
-                    {Object.entries(liveRates).map(([cur, rate]) => (
+                    {Object.entries(latest.rates).map(([cur, rate]) => (
                       <Badge key={cur} variant="secondary" className="tabular-nums text-xs">{cur} {rate}</Badge>
                     ))}
-                    <span className="text-[10px] text-emerald-600 dark:text-emerald-400" title="Today's rate. Each month generated is priced at its own.">LIVE</span>
-                    {fxMarkup !== null && fxMarkup !== 1 && (
+                    {latest.source === "live"
+                      ? <span className="text-[10px] text-emerald-600 dark:text-emerald-400" title="Today's rate. Each month generated is priced at its own.">LIVE</span>
+                      : <span className="text-[10px] text-muted-foreground" title="Today's could not be had. Each month generated is priced at its own.">LAST KNOWN</span>}
+                    {latest.markup !== 1 && (
                       <span className="text-[10px] text-muted-foreground" title="Settlement rate = mid-market x this, covering the CNH/CNY gap, card spread and transfer fees">
-                        {"\u00d7"}{fxMarkup}
+                        {"\u00d7"}{latest.markup}
                       </span>
                     )}
                   </div>
@@ -1680,7 +1507,7 @@ export default function SubscriptionPage() {
                 const charges = subscriberCharges(subscriber.id);
                 const subs = data.subscriptions.filter((s) => s.subscriber_id === subscriber.id && s.active);
                 const unpaid = subscriberUnpaid(subscriber.id);
-                const paid = charges.filter((c) => c.paid).reduce((s, c) => s + Number(c.total_cny), 0);
+                const paid = sumCNY(charges.filter((c) => c.paid).map((c) => c.total_cny));
                 // The wallet their charges come out of, which may be someone else's.
                 const walletId = walletOf(data.subscribers, subscriber.id);
                 const balance = walletBalance(data.wallet_entries, walletId);
@@ -2143,7 +1970,7 @@ export default function SubscriptionPage() {
           <DialogHeader><DialogTitle>Settle everything owed</DialogTitle></DialogHeader>
           {settleAllFor && (() => {
             const owing = data.charges.filter((c) => c.subscriber_id === settleAllFor && !c.paid);
-            const owed = owing.reduce((sum, c) => sum + Number(c.total_cny), 0);
+            const owed = sumCNY(owing.map((c) => c.total_cny));
             const balance = walletBalance(data.wallet_entries, settleWallet);
             const short = balance < owed;
             const who = data.subscribers.find((p) => p.id === settleAllFor)?.name ?? "";
@@ -2374,8 +2201,8 @@ export default function SubscriptionPage() {
               );
             })()}
             <p className="text-xs text-muted-foreground">Entries can{"\u2019"}t be edited or removed. To correct one, post another.</p>
-            <Button size="sm" onClick={() => walletOpen && handleAddWalletEntry(walletOf(data.subscribers, walletOpen))}>
-              {walletOpen && walletOf(data.subscribers, walletOpen) !== walletOpen
+            <Button size="sm" disabled={posting} onClick={() => walletOpen && handleAddWalletEntry(walletOf(data.subscribers, walletOpen))}>
+              {posting ? "Posting\u2026" : walletOpen && walletOf(data.subscribers, walletOpen) !== walletOpen
                 ? `Post to ${personLabel(walletOf(data.subscribers, walletOpen))}\u2019s wallet`
                 : "Post entry"}
             </Button>

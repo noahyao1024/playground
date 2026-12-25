@@ -1,15 +1,26 @@
 import { supabase } from "./supabase";
 import { fetchAllRows } from "./paginate";
-import { monthInSG } from "./dates";
+import { addMonths, monthInSG } from "./dates";
 
 // ─── Server write helper ────────────────────────────────────────────
 
-async function serverWrite(action: string, table: string, payload: Record<string, unknown> = {}) {
-  const res = await fetch("/api/data", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ action, table, ...payload }),
-  });
+// Rows on their way in, by what they say.
+const adding = new Map<string, ReturnType<typeof send>>();
+
+/** A row sent again before the first is answered -- a double click, Enter twice --
+ *  gets the first one's answer. Neither the route nor the database tells a repeat
+ *  from a second row that happens to say the same, and a top-up credited twice
+ *  cannot be taken out of an append-only ledger. */
+function serverWrite(action: string, table: string, payload: Record<string, unknown> = {}) {
+  const body = JSON.stringify({ action, table, ...payload });
+  if (action !== "insert") return send(body);
+  const sent = adding.get(body) ?? send(body).finally(() => adding.delete(body));
+  adding.set(body, sent);
+  return sent;
+}
+
+async function send(body: string) {
+  const res = await fetch("/api/data", { method: "POST", headers: { "Content-Type": "application/json" }, body });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }));
     throw new Error(err.error || res.statusText);
@@ -369,6 +380,16 @@ export async function updateSubscription(id: string, updates: Partial<Subscripti
   await serverWrite("update", "subscriptions", { id, updates });
 }
 
+/** What activating a paused subscription writes. Billing fills every month since the
+ *  start date that has no charge, so a start date left where it was would bill the
+ *  months the subscription was paused. It moves on to the month it is activated in,
+ *  the same day of it, and never back. */
+export function resumed(sub: Pick<Subscription, "start_date" | "created_at">, month = monthInSG()): { active: true; start_date?: string } {
+  const start = sub.start_date ?? sub.created_at?.slice(0, 10);
+  if (!start || start.slice(0, 7) >= month) return { active: true };
+  return { active: true, start_date: addMonths(start, calcMonths(start.slice(0, 7), month) - 1) };
+}
+
 export async function deleteSubscription(id: string) {
   if (!supabase) {
     const data = readLocal();
@@ -470,11 +491,16 @@ export async function unsettleCharge(chargeId: string, note?: string) {
   return body.balance as number;
 }
 
+/** Amounts of money added up, to the cent. Added as they are, three charges of 108.9
+ *  come to 326.70000000000005, and a wallet topped up with exactly 326.70 reads as
+ *  short of what is owed. */
+export function sumCNY(amounts: Array<number | string>): number {
+  return Math.round(amounts.reduce<number>((sum, a) => sum + Number(a), 0) * 100) / 100;
+}
+
 /** Everything a person has been credited and debited, netted. Never stored. */
 export function walletBalance(entries: WalletEntry[], subscriberId: string): number {
-  return entries
-    .filter((e) => e.subscriber_id === subscriberId)
-    .reduce((sum, e) => sum + Number(e.amount_cny), 0);
+  return sumCNY(entries.filter((e) => e.subscriber_id === subscriberId).map((e) => e.amount_cny));
 }
 
 // ─── Charges ─────────────────────────────────────────────────────────

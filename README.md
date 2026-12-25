@@ -458,6 +458,15 @@ be had its foreign charges are not written: the run says how many it skipped, th
 workflow fails, and the next run writes them. No constant stands in. One did from
 October to December 2026, unnoticed, and charged SGD up to 2.6% too much.
 
+A charge added by hand is settled at the rate of the day it is dated, whichever
+field is filled in last (`src/lib/manual-charge.ts`). With none to be had, the
+form asks for one.
+
+Because each run fills every month since the start date, activating a paused
+subscription moves its start date to that month: the months it was paused are not
+billed. A subscription activated in a month it has no charge for is billed that
+month in full.
+
 ## Database
 
 Migrations are in [`supabase/migrations/`](supabase/migrations). Apply one with
