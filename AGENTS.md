@@ -84,7 +84,9 @@ are public too, so print the *shape* of a secret when diagnosing one, never the 
 
 ## Layout
 
-- Next.js 16 App Router, TypeScript, Tailwind v4, shadcn/ui
+- Next.js 16 App Router, TypeScript, Tailwind v4, shadcn/ui: its components are copied into
+  `src/components/ui`, and the states they are styled by (`data-open:` and the like) are
+  defined in `globals.css`. Its package is not a dependency: it brought 158 others for that
 - Supabase (`@supabase/supabase-js`) for data; NextAuth v5 + Google OAuth for sign-in. The
   browser only reads, so it gets `@supabase/postgrest-js` alone (`src/lib/supabase.ts`), a
   tenth of the whole: import the whole only in code the server runs
@@ -124,11 +126,11 @@ are public too, so print the *shape* of a secret when diagnosing one, never the 
   (`ap-northeast-1`). By default they ran in Washington, and every round of queries crossed the
   Pacific and back: 0.7 s, where an answer that asks the database nothing took 0.05 s. The Hobby
   plan allows one region. If the database moves, this moves with it.
-- `.github/dependabot.yml` — grouped weekly updates, split into production and development,
-  with majors excluded. Not because majors are unwelcome, but because they want someone able
-  to look at the result; a green preview build does not catch a renamed icon. Note that a
-  *minor* has broken the build here too: eslint-plugin-react-hooks 7.1.1 added two rules and
-  took lint from zero errors to eight.
+- `.github/dependabot.yml` — security fixes in one pull request, and grouped weekly updates,
+  split into production and development, with majors excluded. Not because majors are
+  unwelcome, but because they want someone able to look at the result; a green preview build
+  does not catch a renamed icon. Note that a *minor* has broken the build here too:
+  eslint-plugin-react-hooks 7.1.1 added two rules and took lint from zero errors to eight.
 - `.claude/hooks/session-start.sh` — runs `npm install` when a Claude Code on the web session
   starts, so the checks work there from the first command. A no-op on your machine.
 - `.mcp.json` — Supabase's MCP server for this project. A Claude Code on the web session

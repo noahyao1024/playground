@@ -1,7 +1,7 @@
-# Enabling Dependabot on this repo immediately produced seven pull requests,
-# one per package, all of them dev-only bumps inside the shadcn CLI's subtree.
-# Seven PRs that each rewrite package-lock.json also conflict with each other:
-# merging one makes the other six stale. Grouping turns that into one branch.
+# Enabling Dependabot on this repo immediately produced seven pull requests, one
+# per package. Seven PRs that each rewrite package-lock.json also conflict with
+# each other: merging one makes the other six stale. Grouping turns that into one
+# branch.
 
 version: 2
 updates:
@@ -12,6 +12,11 @@ updates:
       day: monday
     open-pull-requests-limit: 3
     groups:
+      # A group covers the weekly versions unless told otherwise, and security
+      # fixes come outside them: in December 2026 seven stood open, one a package.
+      security:
+        applies-to: security-updates
+        patterns: ["*"]
       # Split by tree, because the two carry different weight. A production
       # bump reaches the deployed app and is worth reading; a dev one lives in
       # tooling that never ships.
