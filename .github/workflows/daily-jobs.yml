@@ -1,9 +1,8 @@
 name: Daily jobs
 
 # The site's scheduled work, run from here so that every run is on record and
-# a failed one reaches the owner: GitHub mails the owner when a scheduled run
-# fails. Vercel Cron on the Hobby plan neither retries nor tells anyone, and
-# keeps an hour of logs.
+# a failed one reaches the owner, by the mail below. Vercel Cron on the Hobby plan
+# neither retries nor tells anyone, and keeps an hour of logs.
 #
 # The work itself happens on the site, in /api/cron/bill, /api/cron/daily,
 # /api/cron/stocks and /api/cron/housing, next to the configuration it needs.
@@ -40,7 +39,9 @@ concurrency: daily-jobs
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Longer than every call waiting out its three tries. A run stopped by this
+    # limit counts as cancelled, and sends no mail.
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -50,9 +51,11 @@ jobs:
         id: jobs
         run: node scripts/daily-jobs.mjs ${{ inputs.test_mail && '--test-mail' || '' }}
       - name: Mail the owner
-        # Even if billing failed: the alert stands on its own.
+        # Who owes, and which jobs failed: the step before fails when one did.
         if: ${{ !cancelled() && steps.jobs.outputs.mail == 'true' }}
-        uses: dawidd6/action-send-mail@v23
+        # By commit, not by tag: it is handed the mailbox's password, and its author
+        # can move a tag. Dependabot moves the commit and the version beside it.
+        uses: dawidd6/action-send-mail@47af4a10b540781705f283a2cf1a9650713ac795 # v23
         with:
           server_address: ${{ vars.SMTP_SERVER || 'smtp.gmail.com' }}
           server_port: ${{ vars.SMTP_PORT || '465' }}

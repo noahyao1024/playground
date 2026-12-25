@@ -338,6 +338,17 @@ export async function refreshMarket(db: SupabaseClient, {
   const known = new Map(((data ?? []) as SourceRow[]).map((s) => [s.dataset, s.source_updated_at ? new Date(s.source_updated_at).toISOString() : null]));
   const out: Refresh = { checked: 0, refreshed: 0, points: 0, failures: [], snapshot: "unavailable" };
   const source = dataGovSg(options);
+  // The snapshot goes before the first figure is written over, and is built again
+  // last. A run that never gets that far leaves the page reading the figures
+  // themselves and the next run building it; left in place, it hid them while
+  // every later run, with nothing new to read, reported success.
+  let dropped = false;
+  const dropSnapshot = async () => {
+    if (dropped) return;
+    const { error: kept } = await db.from("housing_snapshot").delete().eq("id", "market");
+    if (kept && !MISSING_TABLE.has(kept.code)) throw kept;
+    dropped = true;
+  };
 
   for (const dataset of DATASETS) {
     try {
@@ -346,6 +357,7 @@ export async function refreshMarket(db: SupabaseClient, {
       if (!force && known.get(dataset.id) === updated) continue;
       const figures = readDataset(dataset, await source.records(dataset.id, dataset.filters));
       if (figures.length === 0) throw new SourceError("no figures in it");
+      await dropSnapshot();
       for (let i = 0; i < figures.length; i += WRITE_BATCH) {
         const { error: written } = await db.from("housing_market")
           .upsert(figures.slice(i, i + WRITE_BATCH), { onConflict: "series,area,segment,quarter" });
@@ -380,6 +392,7 @@ export async function refreshMarket(db: SupabaseClient, {
       out.checked++;
       const moved = rows.filter((r) => before.get(r.quarter) === undefined || Math.abs(before.get(r.quarter)! - r.value) > 1e-9 * r.value);
       if (moved.length) {
+        await dropSnapshot();
         const { error: written } = await db.from("housing_market").upsert(moved, { onConflict: "series,area,segment,quarter" });
         if (written) throw written;
         out.refreshed++;

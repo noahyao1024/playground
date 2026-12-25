@@ -201,7 +201,7 @@ describe("housing analysis API",()=>{
     vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY",undefined);
     expect((await get()).status).toBe(500);
     vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY","stand-in");
-    const failing=await startPostgrest({}, {intercept:()=>({status:503,body:{message:"unavailable"}})});
+    const failing=await startPostgrest({}, {intercept:()=>({status:500,body:{message:"unavailable"}})});
     try { vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL",failing.url); expect((await get()).status).toBe(500); }
     finally { await failing.close(); }
   });

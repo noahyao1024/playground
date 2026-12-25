@@ -9,11 +9,10 @@
  * /api/cron/daily works out who owes more than the threshold, its reads keeping
  * the database awake, /api/cron/stocks values the stock accounts and
  * /api/cron/housing brings the housing market's figures up to date. This calls
- * them and judges the answers. A mail due goes
- * to a file for the workflow's next step, which sends it with the SMTP account
- * GitHub holds. The run fails -- and GitHub mails the owner -- when a job did
- * not do its work: no answer, an error, a refusal, charges left unbilled. The
- * mail step fails the run too if the mail cannot go.
+ * them and judges the answers. The run fails when a job did not do its work: no
+ * answer, an error, a refusal, charges left unbilled. The day's mail -- who owes,
+ * what failed, or both -- goes to a file for the workflow's next step, which sends
+ * it with the SMTP account GitHub holds, and fails the run too if it cannot go.
  *
  * It proves which run it is with a GitHub OIDC token, which the site checks, so
  * no secret is copied into GitHub for this. --test-mail asks for the alert even
@@ -34,9 +33,12 @@ export const AUDIENCE = "https://playground.noahyao.me";
 const MAIL_FILE = process.env.MAIL_FILE ?? "daily-jobs-mail.txt";
 // Three tries a minute apart ride out a cold start or a brief upstream outage --
 // Supabase has answered 504 here before -- without hiding a real failure.
-const ATTEMPTS = 3;
-const RETRY_DELAY_MS = Number(process.env.RETRY_DELAY_MS ?? 60_000);
-const TIMEOUT_MS = 90_000;
+export const ATTEMPTS = 3;
+export const RETRY_DELAY_MS = Number(process.env.RETRY_DELAY_MS ?? 60_000);
+// Past the longest the site gives a route to answer (maxDuration, 300 s): given up
+// on sooner, one still reading URA would be asked to start again beside itself.
+export const TIMEOUT_MS = 310_000;
+export const TOKEN_TIMEOUT_MS = 30_000;
 
 /** A GitHub OIDC token for the site: the run's own proof of which repository,
  *  workflow and branch it is, in place of a shared secret. GitHub offers one
@@ -48,7 +50,7 @@ export async function oidcToken(env = process.env) {
   if (!url || !bearer) throw new Error("GitHub offers no OIDC token: the job needs `permissions: id-token: write`");
   const res = await fetch(`${url}&audience=${encodeURIComponent(AUDIENCE)}`, {
     headers: { authorization: `Bearer ${bearer}` },
-    signal: AbortSignal.timeout(TIMEOUT_MS),
+    signal: AbortSignal.timeout(TOKEN_TIMEOUT_MS),
   });
   const value = res.ok ? (await res.json().catch(() => null))?.value : undefined;
   if (typeof value !== "string" || !value) throw new Error(`GitHub's OIDC token request failed: HTTP ${res.status}`);
@@ -204,6 +206,18 @@ export function isBillingDay(now) {
   return day <= 3;
 }
 
+/** The day's one mail: who owes, what failed, or both. GitHub's own word of a
+ *  failed run goes to whoever last changed the workflow's schedule, which may be
+ *  an agent, so the owner hears of one here. Null when there is nothing to say.
+ *  @param {{ subject: string, text: string } | undefined} alert
+ *  @param {Array<[string, string]>} failed each failed job and what became of it */
+export function mailOf(alert, failed, run = "") {
+  if (!failed.length) return alert ?? null;
+  const subject = `${failed.map(([job]) => job).join(", ")} failed`;
+  const text = [...failed.map(([job, said]) => `${job}: ${said}`), ...(run ? ["", run] : [])].join("\n");
+  return alert ? { subject: `${alert.subject}; ${subject}`, text: `${alert.text}\n\n${text}` } : { subject: `Daily jobs: ${subject}`, text };
+}
+
 async function main() {
   if (!process.env.ACTIONS_ID_TOKEN_REQUEST_URL) {
     console.log("::error title=OIDC::GitHub offers this run no OIDC token. The job needs `permissions: id-token: write`.");
@@ -214,24 +228,34 @@ async function main() {
   const now = process.env.NOW ? new Date(process.env.NOW) : new Date();
 
   const results = [];
+  // Said as each is judged, so a run cut short has said how far it got.
+  const report = (job, result) => {
+    results.push([job, result]);
+    console.log(result.ok ? `${job}: ${result.text}` : `::error title=${job}::${result.text}`);
+    return result;
+  };
   // Billing first, so that on the 1st the alert counts the month just billed.
-  if (isBillingDay(now)) results.push(["Billing", judgeBill(await call(`${SITE}/api/cron/bill`))]);
-  const daily = judgeDaily(await call(`${SITE}/api/cron/daily${testMail ? "?test=1" : ""}`));
-  results.push(["Unpaid alert", daily]);
-  results.push(["Stock prices", judgeStocks(await call(`${SITE}/api/cron/stocks`))]);
-  results.push(["Housing data", judgeHousing(await call(`${SITE}/api/cron/housing`))]);
-  results.push(["Developments", judgeProjects(await call(`${SITE}/api/cron/projects`))]);
+  if (isBillingDay(now)) report("Billing", judgeBill(await call(`${SITE}/api/cron/bill`)));
+  const daily = report("Unpaid alert", judgeDaily(await call(`${SITE}/api/cron/daily${testMail ? "?test=1" : ""}`)));
+  report("Stock prices", judgeStocks(await call(`${SITE}/api/cron/stocks`)));
+  report("Housing data", judgeHousing(await call(`${SITE}/api/cron/housing`)));
+  report("Developments", judgeProjects(await call(`${SITE}/api/cron/projects`)));
 
   // The mail names people, so it goes to a file for the next step, not the log.
-  if (daily.mail) {
-    writeFileSync(MAIL_FILE, daily.mail.text, { mode: 0o600 });
+  const { GITHUB_SERVER_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID } = process.env;
+  const mail = mailOf(
+    daily.mail,
+    results.filter(([, r]) => !r.ok).map(([job, r]) => [job, r.text]),
+    GITHUB_RUN_ID ? `${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}` : "",
+  );
+  if (mail) {
+    writeFileSync(MAIL_FILE, mail.text, { mode: 0o600 });
     if (process.env.GITHUB_OUTPUT) {
-      const subject = daily.mail.subject.replace(/[\r\n]+/g, " ");
+      const subject = mail.subject.replace(/[\r\n]+/g, " ");
       appendFileSync(process.env.GITHUB_OUTPUT, `mail=true\nsubject=${subject}\nmail_file=${MAIL_FILE}\n`);
     }
   }
 
-  for (const [job, { ok, text }] of results) console.log(ok ? `${job}: ${text}` : `::error title=${job}::${text}`);
   if (process.env.GITHUB_STEP_SUMMARY) {
     const rows = results.map(([job, { ok, text }]) => `| ${job} | ${ok ? "✅" : "❌"} ${text.replace(/\|/g, "\\|")} |`);
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, ["| Job | Result |", "|---|---|", ...rows, ""].join("\n"));

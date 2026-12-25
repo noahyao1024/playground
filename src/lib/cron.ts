@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
-import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
+import { createRemoteJWKSet, errors, jwtVerify, type JWTVerifyGetKey } from "jose";
 
 const digest = (s: string) => createHash("sha256").update(s).digest();
 
@@ -23,6 +23,8 @@ export const DAILY_JOBS_CLAIMS: Record<string, string> = {
 let github: JWTVerifyGetKey | undefined;
 const githubKeys = () => (github ??= createRemoteJWKSet(new URL(`${GITHUB_ISSUER}/.well-known/jwks`)));
 
+/** Whether a token is the Daily jobs workflow's. Throws when GitHub's keys could
+ *  not be read, which says nothing about the token. */
 async function isDailyJobs(token: string, keys: JWTVerifyGetKey): Promise<boolean> {
   try {
     const { payload } = await jwtVerify(token, keys, {
@@ -32,8 +34,12 @@ async function isDailyJobs(token: string, keys: JWTVerifyGetKey): Promise<boolea
       clockTolerance: 30,
     });
     return Object.entries(DAILY_JOBS_CLAIMS).every(([claim, value]) => payload[claim] === value);
-  } catch {
-    return false;
+  } catch (err) {
+    // jose names what is wrong with a token. Keys it could not fetch are a timeout,
+    // an error without a name of its own, or fetch's.
+    const named = err instanceof errors.JOSEError && !(err instanceof errors.JWKSTimeout) && err.code !== "ERR_JOSE_GENERIC";
+    if (named) return false;
+    throw err;
   }
 }
 
@@ -46,7 +52,12 @@ export async function cronRefusal(req: Request, keys: JWTVerifyGetKey = githubKe
   const bearer = /^Bearer\s+(\S+)\s*$/.exec(given)?.[1];
   // CRON_SECRET is not a JWT, so jose turns it down before looking up a key:
   // Vercel's own calls never wait on GitHub's.
-  if (bearer && (await isDailyJobs(bearer, keys))) return null;
+  try {
+    if (bearer && (await isDailyJobs(bearer, keys))) return null;
+  } catch {
+    // 503, which the workflow asks again on; a 401 it takes as final.
+    return NextResponse.json({ error: "GitHub's signing keys could not be read" }, { status: 503 });
+  }
   const secret = process.env.CRON_SECRET;
   if (!secret) return NextResponse.json({ error: "CRON_SECRET not configured" }, { status: 500 });
   // Digests first: timingSafeEqual needs equal lengths, and a digest has one.

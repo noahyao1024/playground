@@ -10,7 +10,7 @@ let down: boolean;
 beforeEach(async () => {
   down = false;
   db = await startPostgrest({ subscribers: [{ id: "a", name: "Alice" }] }, {
-    intercept: () => (down ? { status: 503, body: { message: "upstream unavailable" } } : undefined),
+    intercept: () => (down ? { status: 500, body: { message: "upstream unavailable" } } : undefined),
   });
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", db.url);
   vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "stand-in");
