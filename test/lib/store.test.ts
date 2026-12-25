@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 type Call = { url: string; body: { action: string; table: string; id?: string; data?: unknown; updates?: Record<string, unknown> } };
 let sent: Call[];
 let read: string[];
+let asked: Headers[];
 let refuse: (body: Call["body"]) => string | undefined;
 const DETAILS = [{ id: "pm1", cardholder_name: "Ann Lee", expiry_month: 4, expiry_year: 2031 }];
 
@@ -17,6 +18,7 @@ beforeAll(async () => {
     // Reads -- Supabase's REST, and the card details -- carry no body.
     if (init.body == null) {
       read.push(String(url));
+      asked.push(new Headers(init.headers));
       const json = String(url).startsWith("/api/data") ? { payment_methods: DETAILS } : [];
       return new Response(JSON.stringify(json), { status: 200, headers: { "Content-Type": "application/json" } });
     }
@@ -34,6 +36,7 @@ afterAll(() => {
 beforeEach(() => {
   sent = [];
   read = [];
+  asked = [];
   refuse = () => undefined;
 });
 
@@ -43,6 +46,15 @@ describe("reading cards", () => {
     const cards = read.filter((u) => u.includes("/rest/v1/payment_methods"));
     expect(cards).toHaveLength(1);
     expect(new URL(cards[0]).searchParams.get("select")).toBe("id,label,card_type,last4,is_default,created_at");
+  });
+
+  it("sends the public key as a key only, not also as a signed-in user's token, which a new-style key is refused as", async () => {
+    await store.fetchSubscriptionData();
+    expect(asked.length).toBeGreaterThan(5);
+    for (const headers of asked) {
+      expect(headers.get("apikey")).toBe("anon");
+      expect(headers.has("authorization")).toBe(false);
+    }
   });
 
   it("asks the server for the holder's name and the expiry, which checks who is asking", async () => {

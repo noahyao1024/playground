@@ -1,4 +1,4 @@
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { PostgrestClient } from "@supabase/postgrest-js";
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -15,6 +15,12 @@ const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
  *
  *  Every caller already handles null by falling back to localStorage; until now
  *  those branches could not be reached, because the fallback guaranteed a
- *  client. */
-export const supabase: SupabaseClient | null =
-  url && anonKey ? createClient(url, anonKey) : null;
+ *  client.
+ *
+ *  This is the part of supabase-js that reads tables, and only that: the
+ *  browser does nothing else with it, and the rest -- sign-in, storage, live
+ *  updates -- makes the whole 54 kB compressed to this part's 5. The key goes in
+ *  `apikey` alone, which is all a reader who is not signed in needs, and the
+ *  only header a new-style publishable key is taken in. */
+export const supabase: PostgrestClient | null =
+  url && anonKey ? new PostgrestClient(`${url}/rest/v1`, { headers: { apikey: anonKey } }) : null;

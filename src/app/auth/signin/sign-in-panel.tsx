@@ -2,17 +2,11 @@
 
 import Link from "next/link";
 import { GoogleSignInButton } from "@/components/google-sign-in-button";
-import { motion } from "framer-motion";
 
 export function SignInPanel({ callbackUrl }: { callbackUrl: string }) {
   return (
     <div className="flex min-h-[70vh] items-center justify-center">
-      <motion.div
-        initial={{ opacity: 0, y: 8 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.35 }}
-        className="w-full max-w-xs space-y-6"
-      >
+      <div className="motion-safe:animate-in fade-in slide-in-from-bottom-2 fill-mode-both duration-350 w-full max-w-xs space-y-6">
         <div className="space-y-1">
           <h1 className="text-lg font-medium tracking-tight">Sign in</h1>
           <p className="text-sm text-muted-foreground">
@@ -44,7 +38,7 @@ export function SignInPanel({ callbackUrl }: { callbackUrl: string }) {
             .
           </p>
         </div>
-      </motion.div>
+      </div>
     </div>
   );
 }

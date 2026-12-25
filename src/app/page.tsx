@@ -12,7 +12,6 @@ import {
   UserRoundCheck,
   FileText,
 } from "lucide-react";
-import { motion } from "framer-motion";
 
 const tools = [
   {
@@ -76,11 +75,8 @@ export default function HomePage() {
 
   return (
     <div className="space-y-12">
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ duration: 0.4 }}
-        className="grid gap-8 rounded-[2rem] border border-border/70 bg-card px-6 py-8 shadow-sm sm:px-8 lg:grid-cols-[1.4fr_0.9fr] lg:items-end"
+      <div
+        className="motion-safe:animate-in fade-in fill-mode-both duration-400 grid gap-8 rounded-[2rem] border border-border/70 bg-card px-6 py-8 shadow-sm sm:px-8 lg:grid-cols-[1.4fr_0.9fr] lg:items-end"
       >
         <div className="space-y-5">
           <div className="inline-flex items-center rounded-full border border-border bg-muted px-3 py-1 text-xs font-medium text-muted-foreground">
@@ -120,12 +116,10 @@ export default function HomePage() {
 
         <div className="grid gap-3">
           {overview.map((item, i) => (
-            <motion.div
+            <div
               key={item.title}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.3, delay: 0.08 + i * 0.08 }}
-              className="rounded-2xl border border-border/70 bg-background/80 p-4"
+              style={{ animationDelay: `${80 + i * 80}ms` }}
+              className="motion-safe:animate-in fade-in slide-in-from-bottom-2 fill-mode-both duration-300 rounded-2xl border border-border/70 bg-background/80 p-4"
             >
               <div className="mb-3 flex items-center gap-2">
                 <item.icon className="h-4 w-4 text-muted-foreground" />
@@ -136,10 +130,10 @@ export default function HomePage() {
               <p className="text-sm leading-6 text-muted-foreground">
                 {item.description}
               </p>
-            </motion.div>
+            </div>
           ))}
         </div>
-      </motion.div>
+      </div>
 
       <div className="space-y-3">
         <div>
@@ -152,11 +146,10 @@ export default function HomePage() {
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
         {visibleTools.map((tool, i) => (
-          <motion.div
+          <div
             key={tool.href}
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.35, delay: 0.1 + i * 0.08 }}
+            style={{ animationDelay: `${100 + i * 80}ms` }}
+            className="motion-safe:animate-in fade-in slide-in-from-bottom-3 fill-mode-both duration-350"
           >
             <Link href={tool.href} className="group block">
               <div className="relative rounded-xl border border-border bg-card p-5 transition-colors duration-200 hover:bg-accent hover:border-border/80">
@@ -175,16 +168,13 @@ export default function HomePage() {
                 </div>
               </div>
             </Link>
-          </motion.div>
+          </div>
         ))}
         </div>
       </div>
 
-      <motion.section
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ delay: 0.3, duration: 0.3 }}
-        className="rounded-[2rem] border border-border/70 bg-card px-6 py-6 shadow-sm sm:px-8"
+      <section
+        className="motion-safe:animate-in fade-in fill-mode-both delay-300 duration-300 rounded-[2rem] border border-border/70 bg-card px-6 py-6 shadow-sm sm:px-8"
       >
         <h2 className="text-lg font-medium tracking-tight text-foreground">
           Contact and review information
@@ -200,7 +190,7 @@ export default function HomePage() {
           </a>
           .
         </p>
-      </motion.section>
+      </section>
     </div>
   );
 }

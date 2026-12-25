@@ -85,7 +85,11 @@ are public too, so print the *shape* of a secret when diagnosing one, never the 
 ## Layout
 
 - Next.js 16 App Router, TypeScript, Tailwind v4, shadcn/ui
-- Supabase (`@supabase/supabase-js`) for data; NextAuth v5 + Google OAuth for sign-in
+- Supabase (`@supabase/supabase-js`) for data; NextAuth v5 + Google OAuth for sign-in. The
+  browser only reads, so it gets `@supabase/postgrest-js` alone (`src/lib/supabase.ts`), a
+  tenth of the whole: import the whole only in code the server runs
+- Things fade in by CSS (`motion-safe:animate-in`), not by a script: a script's fade arrives in
+  the page's HTML as its first frame, invisible, and the page stays blank until it has run
 - `.github/workflows/daily-jobs.yml` — daily, runs `scripts/daily-jobs.mjs`, which calls
   `/api/cron/bill` on the 1st–3rd in Singapore, and `/api/cron/daily`, `/api/cron/stocks`,
   `/api/cron/housing` and `/api/cron/projects` every day, and fails the run when a job did not do its work, so GitHub mails the owner. `/api/cron/daily` works out
