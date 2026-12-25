@@ -327,7 +327,9 @@ are public too, so print the *shape* of a secret when diagnosing one, never the 
   history in two-year blocks, wrapping at its end. Each series' change has its mean taken out
   and the input's rate put in; SORA is an AR(1) departure from its expected path, floored at
   0. Draws are seeded: the same inputs draw the same futures, so a test can name its numbers.
-  A future costs about a millisecond, so the page draws 500 of them 25 between frames
+  A future costs a fraction of a millisecond, more on a phone, and whatever
+  `rentOrBuy` does it does 500 times over: it asks for no repayment past the comparison's end
+  (`loanPeriods`) and works the lease out once. The page draws them 25 between frames
   (`use-simulation.ts`), and keeps the summaries of the last 32 comparisons it drew, so going
   back to one draws nothing. HDB published no rent medians for 2019 Q4: gaps of up to two
   quarters are bridged rather than breaking a series.

@@ -663,8 +663,8 @@ function exactInterest(balanceDays: Exact, rate: number, basis: number, days = 1
 const byKey = <T,>(items: T[], key: (item: T) => string) =>
   [...items].sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
 
-/** loanSchedule's repayments, in cents. */
-function repayments(terms: LoanTerms): LoanPeriod[] {
+/** loanSchedule's repayments, in cents, or the first `upTo` of them. */
+function repayments(terms: LoanTerms, upTo = Infinity): LoanPeriod[] {
   const { months: n, method } = terms;
   const dayCount = terms.dayCount ?? "30/360";
   const byTheDay = dayCount !== "30/360";
@@ -697,9 +697,9 @@ function repayments(terms: LoanTerms): LoanPeriod[] {
   // The last repayment: the term's, or sooner once a prepayment shortens it.
   let end = n;
   const periods: LoanPeriod[] = [];
-  for (let k = 1, nextChange = 0, nextPrepayment = 0; k <= end && balance > 0; k++) {
-    // The repayment before -- for the first, a month before it -- to this one.
-    const from = addMonths(terms.start, k - 2);
+  // The repayment before -- for the first, a month before it.
+  let from = addMonths(terms.start, -1);
+  for (let k = 1, nextChange = 0, nextPrepayment = 0; k <= end && k <= upTo && balance > 0; k++) {
     const date = k === n && maturity ? maturity : addMonths(terms.start, k - 1);
     const left = () => end - k + 1;
     const span = byTheDay ? actualDays(from, date) : k === n && maturity ? days360(from, maturity) : MONTH;
@@ -775,6 +775,7 @@ function repayments(terms: LoanTerms): LoanPeriod[] {
     }
     balance -= principal;
     periods.push({ n: k, date, rate, payment: principal + interest, principal, interest, balance, ...(prepaid.length ? { prepaid } : {}) });
+    from = date;
   }
   return periods;
 }
@@ -782,6 +783,21 @@ function repayments(terms: LoanTerms): LoanPeriod[] {
 const sumOf = (periods: LoanPeriod[], key: "payment" | "principal" | "interest") => periods.reduce((sum, p) => sum + p[key], 0);
 const prepaidIn = (period: LoanPeriod | undefined, until = "9999-12-31") =>
   (period?.prepaid ?? []).reduce((sum, p) => sum + (p.paid_on <= until ? p.amount : 0), 0);
+
+/** A repayment worked out in cents, as it is handed out. */
+const inUnits = (p: LoanPeriod): LoanPeriod => ({
+  ...p,
+  payment: p.payment / 100,
+  principal: p.principal / 100,
+  interest: p.interest / 100,
+  balance: p.balance / 100,
+  ...(p.prepaid ? { prepaid: p.prepaid.map((x) => ({ paid_on: x.paid_on, amount: x.amount / 100 })) } : {}),
+});
+
+/** The first `upTo` of a loan's repayments, just as loanSchedule has them, the rest
+ *  not worked out: a rent-or-buy comparison ends before its loan does, and is drawn
+ *  five hundred times over. */
+export const loanPeriods = (terms: LoanTerms, upTo: number): LoanPeriod[] => repayments(terms, upTo).map(inUnits);
 
 /** A loan's every repayment, to the cent, the way a bank's repayment plan
  *  (还款计划) has it. Each month's interest is what is owed times the monthly
@@ -809,14 +825,7 @@ export function loanSchedule(terms: LoanTerms): LoanSchedule {
   const periods = repayments(terms);
   const early = periods.reduce((sum, p) => sum + prepaidIn(p), 0);
   return {
-    periods: periods.map((p) => ({
-      ...p,
-      payment: p.payment / 100,
-      principal: p.principal / 100,
-      interest: p.interest / 100,
-      balance: p.balance / 100,
-      ...(p.prepaid ? { prepaid: p.prepaid.map((x) => ({ paid_on: x.paid_on, amount: x.amount / 100 })) } : {}),
-    })),
+    periods: periods.map(inUnits),
     totals: {
       payment: (sumOf(periods, "payment") + early) / 100,
       principal: (sumOf(periods, "principal") + early) / 100,
