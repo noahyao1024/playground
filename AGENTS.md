@@ -101,7 +101,8 @@ are public too, so print the *shape* of a secret when diagnosing one, never the 
   failed run goes to whoever last changed the cron line, which may be an agent: don't rely on it.
   The run waits longer for the site than any route may take (`maxDuration`), so that none is asked
   again while still at work, and `timeout-minutes` covers every wait: `test/workflows.test.ts`
-  holds the three together, and other people's actions to a commit, not a tag. The
+  holds the three together, other people's actions to a commit, not a tag, and every workflow to
+  a read-only token and a time limit. The
   site has no mail settings and no mail library. The run's log is public: counts and states
   only, never names or amounts; the mail body goes through a file. Schedule here rather than
   on Vercel because Vercel Cron on Hobby neither retries nor tells anyone and keeps an hour of
@@ -392,8 +393,9 @@ are public too, so print the *shape* of a secret when diagnosing one, never the 
   with `URA_ACCESS_KEY`, set on Vercel only. They live in `housing_projects`, with
   `housing_project_sales` and `housing_project_rents`, private like the rest. A key gets a token
   a day, and URA's firewall bars an address that asks for tokens again and again: this sandbox
-  was barred after its second token request in a minute. So a run asks for one token, spaces its
-  requests, and reads a development a week after it last did (`/api/cron/projects`, from the
+  was barred after its second token request in a minute. So the server keeps the day's token in
+  memory (`uraClient`) and never asks twice within a minute, a run spaces its requests, and a
+  development is read a week after it last was (`/api/cron/projects`, from the
   daily job), or at once when it is followed. Sales come in four files by postal district
   (01–07, 08–14, 15–21, 22–28), five years whole; rental contracts come one file a quarter, the
   one running and the five before it read (`RENT_QUARTERS`), as URA publishes a month two weeks

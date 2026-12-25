@@ -88,6 +88,14 @@ describe("POST /api/settle", () => {
     expect((await callSettle({ action: "unsettle", chargeId: "c1" })).body).toEqual({ ok: true, balance: 100 });
   });
 
+  it("answers 400 to a body it cannot read as an object", async () => {
+    for (const body of ["", "{", "null", "7"]) {
+      const res = await settle(new NextRequest("http://localhost/api/settle", { method: "POST", body }));
+      expect(res.status, body).toBe(400);
+      expect((await res.json()).error).toBe("Expected a JSON object");
+    }
+  });
+
   it("rejects a request missing what it needs, or not signed in", async () => {
     expect((await callSettle({ action: "settle", walletOwnerId: "p-ann" })).status).toBe(400);
     expect((await callSettle({ action: "settle", chargeId: "c1" })).status).toBe(400);

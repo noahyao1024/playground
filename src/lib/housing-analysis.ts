@@ -56,11 +56,15 @@ export function analyseProjects(projects: Project[]) {
   });
 }
 
-export function analyseHousing(market: MarketData, projects: Project[], inputs: ScenarioInputs | null, stress: Stress = "none", draw = true, selectedProject?: Project) {
+/** `projects` are the developments to work out; `followed` is every one there is,
+ *  in which the comparison's own is found when only another was asked for. */
+export function analyseHousing(market: MarketData, projects: Project[], inputs: ScenarioInputs | null, stress: Stress = "none", draw = true, selectedProject?: Project, followed: Project[] = projects) {
   const c=inputs ? resolveComparison(inputs,market,stress) : null;
   const unavailable=!c ? null : c.resolved.years > SIMULATED_YEARS ? "horizon_exceeds_35_years" : c.model.history.length === 0 ? "insufficient_joint_history" : !draw ? "not_requested" : null;
   const simulation=c && !unavailable ? summarizeFutures(simulate(c.resolved,c.model,{stress})) : null;
   const last=c?.projection.years.at(-1);
+  // Checked against the development it is linked to, or, linked to none, the one asked about.
+  const linked=c?.resolved.property?.project, home=linked ? followed.find(p=>p.name === linked) : selectedProject;
   const firstOa=c ? c.resolved.guidance?.cpf_mode === "none" ? 0 : c.resolved.guidance?.cpf_mode === "salary" ? salaryOa(c.resolved.guidance,0,c.resolved.residency) : c.resolved.cpf_monthly : null;
   const charts: Chart[]=[...(c ? comparisonCharts(c.projection,simulation,c.model.sora,market,stress) : []),...projects.flatMap(projectCharts)];
   // Every market observation remains available via GET /api/housing. Advertise
@@ -75,8 +79,8 @@ export function analyseHousing(market: MarketData, projects: Project[], inputs: 
       financing:c.resolved.loan_type === "bank" && c.resolved.loan_share > 0 ? bankFinancing(c.resolved) : null,
       simulation_method:{kind:"historical_block_bootstrap",block_quarters:8,seed:1,interpretation:"Shares of historical replay scenarios, not calibrated probabilities of future outcomes."},
       history:{from:c.model.history[0]?.quarter ?? null,to:c.model.history.at(-1)?.quarter ?? null,quarters:c.model.history.length},
-      checks:checks(c,selectedProject ?? projects.find(p=>p.name === c.resolved.property?.project)),calculation_rules:CALCULATION_RULES,
-      property_context:propertyContext(c.resolved,projects),
+      checks:checks(c,home),calculation_rules:CALCULATION_RULES,
+      property_context:propertyContext(c.resolved,followed),
       breakdown:c.projection.years.map(row=>breakdownAtYear(c.projection,row.year)),
     } : null,
     projects:analyseProjects(projects),charts,market_charts,
