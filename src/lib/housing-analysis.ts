@@ -20,6 +20,7 @@ function checks(comparison: Comparison, project?: Project): AnalysisCheck[] {
     if (!f.within_limits) add("check_ltv",["loan_share","loan_years","financing"],`当前贷款条件估算 LTV 上限 ${f.max_ltv}%，最长 ${f.term_limit} 年；输入超出范围。计算仍按输入展示成本，需银行核实融资方案。参考 ${f.source}`);
     if (f.age_assumption !== "bank_assessed" || !i.financing) add("financing_assumptions",["financing.borrower_age","financing.outstanding_loans"],`最低现金首付按 ${f.minimum_cash_percent}% 计算；现有房贷默认零笔，不能从房产套数推断。${f.borrower_age === null ? "借款年龄未知，采用较保守档。" : "借款年龄暂按 CPF 年龄为单一借款人估算；联名买方请填银行评估年龄。"}`);
   }
+  if (g?.tenure === "unknown") add("lease_unknown",["guidance.tenure","guidance.lease_start","guidance.lease_term"],`地契类型未知，没有计入租约折损，结果偏向买房。${i.kind === "hdb" ? "组屋都是 99 年地契，应填写起始年份。" : "请核实产权文件后填写。"}`);
   if (g && g.tenure === "leasehold") add("lease_valuation",["growth","guidance.lease_start","guidance.lease_term","guidance.lease_discount_rate"],`房价增长之外还应用了示意性的租约折损（${g.lease_discount_rate ?? 3}% 年折现，可调整；0% 为线性折损）；0% 房价增长仍可能贬值。这不是官方估值。到期归零，之后买方也付租金。起始日期按年份的 1 月 1 日估算，应查产权文件。`);
   if (i.cpf_balance > 0 || i.cpf_monthly > 0 || g?.cpf_mode === "salary") add("cpf_interest_model",["cpf_rate","guidance.as_of"],"CPF 按模拟月度余额累计利息、年底入账后复利；当月缴款下月计息、当月提款不计息。待入账利息属于净资产但不能提前还贷。未导入基准日前待入账利息、实际交易日及额外 CPF 利息；不是 CPF 账单。参考 https://www.cpf.gov.sg/member/infohub/reports-and-statistics/cpf-statistics/interest-statistics");
   if (g?.cpf_mode === "salary") add("salary_cpf",["cpf_monthly","guidance.salary","guidance.cpf_scheme"],"工资模式用年龄、工资上限、PR 日期及所选缴费制度估算 OA，忽略手填 cpf_monthly；不含奖金。full 表示已批准的全额缴费，请以实际工资单为准。");

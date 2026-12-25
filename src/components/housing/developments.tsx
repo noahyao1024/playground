@@ -5,15 +5,13 @@ import { ArrowRight, Plus, RotateCw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { compactMoney, dayLabel, money } from "@/lib/finance-format";
-import { townLabel, type PrivateMarket } from "@/lib/housing";
+import { townLabel } from "@/lib/housing";
+import type { ProjectChoice } from "@/lib/housing-draft";
 import { MAX_PROJECTS, byBand, byBedrooms, lastYear, leaseOf, marketForProject, projectName, summarize, psfOf, type BandRow, type Lease, type Project } from "@/lib/housing-projects";
 import { projectPriceRows } from "@/lib/housing-charts";
 import { dayInSG } from "@/lib/dates";
 import { EMPTY_PROPERTY, referenceQuote } from "@/lib/housing-property";
 import { LinesChart, yearTicks } from "./line-chart";
-
-/** What a development's size fills a comparison with: its lease too, as URA records it. */
-export type ProjectChoice = { kind: "project"; name: string; label: string; market: PrivateMarket; price: number; rent: number; lease: Lease | null; band: BandRow["band"]; bedrooms: number | null };
 
 /** A lease as the page writes it: "Freehold", "99-year lease from 2012". */
 const leaseText = (l: Lease) => (l.tenure === "freehold" ? "Freehold" : `${l.lease_term}-year lease from ${l.lease_start}`);

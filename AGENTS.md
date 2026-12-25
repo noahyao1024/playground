@@ -372,6 +372,13 @@ are public too, so print the *shape* of a secret when diagnosing one, never the 
   thresholds differ. Exceeding the estimated LTV/term is flagged, not refused or
   silently rewritten. Test every band, cash requirement and borrower-age fallback.
   Historical replay proportions are scenario shares, never calibrated probabilities.
+  What a change to a comparison brings along is `src/lib/housing-draft.ts`, where a test can
+  reach it, not the components. Another kind of home takes its own maintenance (`MAINTENANCE`)
+  while the old one's default stands. A home chosen on the Market tab starts a new comparison,
+  so that saving it cannot write over the one that was open, and a private market, which has no
+  price, leaves price and rent blank: `clampInputs` would fill in an HDB flat's. CPF's age bands
+  end with the month of a birthday, so a completed age is compared with `<`. CPF may pay the
+  down payment past a bank's minimum cash, and both stamp duties.
   Private developments the owner follows are read from URA's Data Service (`src/lib/ura.ts`)
   with `URA_ACCESS_KEY`, set on Vercel only. They live in `housing_projects`, with
   `housing_project_sales` and `housing_project_rents`, private like the rest. A key gets a token

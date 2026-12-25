@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-import { DEFAULT_INPUTS, INPUT_LIMITS, parseInputs } from "@/lib/housing";
+import { DEFAULT_INPUTS, INPUT_LIMITS, MAINTENANCE, parseInputs } from "@/lib/housing";
 import { CPF_PR_RULES } from "@/lib/housing-guidance";
 import { sha256Hex } from "@/lib/finance-server";
 import { startPostgrest, type StandIn } from "../helpers/postgrest";
@@ -122,6 +122,8 @@ describe("housing OpenAPI for agents", () => {
     expect(saved.status).toBe(200);
     const written = await saved.json();
     expect(written.scenario.inputs.guidance.cpf_rules).toBe(CPF_PR_RULES);
+    // A condo costed as one, not with the default, which is an HDB flat's.
+    expect(written.scenario.inputs).toMatchObject({ kind: "private", maintenance: MAINTENANCE.private });
     const read = await HOUSING.GET(request("/api/housing",TOKEN));
     const data = await read.json();
     expect(data.scenarios[0].id).toBe(written.scenario.id);

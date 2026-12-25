@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { NEW_DRAFT, RentOrBuy } from "@/components/housing/rent-or-buy";
+import { RentOrBuy } from "@/components/housing/rent-or-buy";
 import { GuidedInputs } from "@/components/housing/guided-inputs";
 import { DEFAULT_INPUTS, EQUITY_SEGMENT, type MarketData, type MarketSeries } from "@/lib/housing";
+import { NEW_DRAFT } from "@/lib/housing-draft";
 import { newGuidance } from "@/lib/housing-guidance";
 
 describe("guided housing form", () => {

@@ -11,9 +11,10 @@ import {
   quarterFromNumber, quarterLabel, quarterNumber, quarterYear, townLabel, townTable,
   type MarketData, type MarketSeries, type TownRow,
 } from "@/lib/housing";
+import type { MarketChoice } from "@/lib/housing-draft";
 import type { Project } from "@/lib/housing-projects";
 import { cn } from "@/lib/utils";
-import { Developments, type ProjectChoice } from "./developments";
+import { Developments } from "./developments";
 import { LinesChart, yearTicks, type LineRow, type LineSeries } from "./line-chart";
 
 /** Where the market view was left, kept per browser. */
@@ -44,8 +45,6 @@ export const share = (ratio: number, digits = 1) => `${(ratio * 100).toFixed(dig
 const indexText = (n: number) => n.toFixed(1);
 /** An axis tick, as round as the tick is. */
 const tickText = (n: number) => String(Number(n.toFixed(1)));
-
-export type MarketChoice = { kind: "hdb"; town: string; flatType: string } | { kind: "private"; area: string; segment: string } | ProjectChoice;
 
 /** The developments followed, and what can be done with them. */
 export type Following = {
