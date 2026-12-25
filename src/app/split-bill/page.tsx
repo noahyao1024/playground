@@ -35,6 +35,7 @@ import {
   cardFromForm,
   cardTypeOfForm,
   maskedCard,
+  chargeName,
   currentMonth as getCurrentMonth,
   CURRENCIES,
   type SubscriptionData,
@@ -68,8 +69,7 @@ import {
   ArrowUpDown, ArrowUp, ArrowDown, ChevronLeft, ChevronRight, BarChart3, Keyboard, MoreHorizontal,
   Zap, Pause, Play, Receipt, Lock, CreditCard, Star,
 } from "lucide-react";
-import { SpendingPieChart } from "@/components/charts/spending-pie-chart";
-import { PersonBarChart } from "@/components/charts/person-bar-chart";
+import { PaidByPerson, SpendingByService } from "@/components/charts/spending-bars";
 
 const PAGE_SIZE = 20;
 
@@ -245,11 +245,6 @@ function KeyboardHelp({ open, onOpenChange }: { open: boolean; onOpenChange: (o:
       </DialogContent>
     </Dialog>
   );
-}
-
-/** What a charge is for: its service's name, or the label it carries when it has none. */
-function chargeName(charge: ChargeRecord, services: Service[]): string {
-  return services.find((s) => s.id === charge.service_id)?.name ?? charge.label ?? "?";
 }
 
 function exportToCSV(charges: ChargeRecord[], services: Service[], subscribers: { id: string; name: string }[], subscriptions: Subscription[]) {
@@ -1913,14 +1908,14 @@ export default function SubscriptionPage() {
           data.charges.length === 0 ? (
             <div className="flex flex-col items-center py-16 text-center"><p className="text-sm text-muted-foreground">Add charges to see charts.</p></div>
           ) : (
-            <div className="grid gap-4 md:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <div className="rounded-lg border bg-card p-4">
                 <p className="text-xs font-medium text-muted-foreground mb-3">Spending by service</p>
-                <SpendingPieChart charges={data.charges} services={data.services} />
+                <SpendingByService charges={data.charges} services={data.services} />
               </div>
               <div className="rounded-lg border bg-card p-4">
                 <p className="text-xs font-medium text-muted-foreground mb-3">Paid vs unpaid by person</p>
-                <PersonBarChart charges={data.charges} subscribers={data.subscribers} />
+                <PaidByPerson charges={data.charges} subscribers={data.subscribers} />
               </div>
             </div>
           )

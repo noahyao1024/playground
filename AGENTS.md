@@ -371,6 +371,8 @@ are public too, so print the *shape* of a secret when diagnosing one, never the 
   names a development: which ones the owner follows is the owner's business.
 - Chart colours are `--series-1` to `--series-3` in `globals.css`, a palette checked for
   colour-blind separation with separate dark steps. Marks wear them; text never does.
+  recharts is 118 kB compressed and only `/finance` and `/housing` load it. The split bill, which
+  everyone opens, draws its bars in plain HTML (`src/components/charts/spending-bars.tsx`).
 
 Two conventions worth knowing before adding code:
 
