@@ -1,20 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSupabase } from "@/lib/billing";
-import { SG_TZ, todayInSG } from "@/lib/dates";
+import { SG_TZ, billingDate, dayInSG, todayInSG } from "@/lib/dates";
 import { fetchAllRows } from "@/lib/paginate";
-
-
-/** The day a charge nominally falls on: the subscription's start day projected onto
- *  the billing month, clamped where the month is too short. Charges store only the
- *  month, so a charge with no subscription behind it keeps the bare YYYY-MM. */
-function billingDate(periodStart: string, startDate?: string | null): string {
-  if (!startDate) return periodStart;
-  const [y, m] = periodStart.split("-").map(Number);
-  const day = Number(startDate.slice(8, 10));
-  if (!y || !m || !day) return periodStart;
-  const lastDay = new Date(y, m, 0).getDate();
-  return `${periodStart}-${String(Math.min(day, lastDay)).padStart(2, "0")}`;
-}
 
 type SubRow = { subscriber_id: string; service_id: string | null; start_date: string | null; payment_method_id: string | null };
 type CardRow = { id: string; label: string; card_type: string; last4: string };
@@ -136,7 +123,7 @@ export async function GET(req: NextRequest) {
     };
   });
 
-  if (date) charges = charges.filter((c) => c.billing_date === date || c.recorded_at.slice(0, 10) === date);
+  if (date) charges = charges.filter((c) => c.billing_date === date || dayInSG(c.recorded_at) === date);
   if (amount) {
     const want = Number(amount);
     if (Number.isNaN(want)) return NextResponse.json({ error: "amount must be a number" }, { status: 400 });

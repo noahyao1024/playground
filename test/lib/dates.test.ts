@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { dayInSG, isRealDay, monthInSG, todayInSG } from "@/lib/dates";
+import { billingDate, dayInSG, isRealDay, monthInSG, todayInSG } from "@/lib/dates";
 
 describe("dates in Singapore", () => {
   afterEach(() => { vi.useRealTimers(); });
@@ -29,6 +29,19 @@ describe("dates in Singapore", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-31T16:00:00Z"));
     expect(monthInSG()).toBe("2027-01");
+  });
+});
+
+describe("billingDate", () => {
+  it("is the start day in that month, or its last day when it is shorter", () => {
+    expect(billingDate("2026-03", "2026-01-31")).toBe("2026-03-31");
+    expect(billingDate("2026-02", "2026-01-31")).toBe("2026-02-28");
+    expect(billingDate("2028-02", "2026-01-31")).toBe("2028-02-29");
+    expect(billingDate("2026-04", "2026-01-04")).toBe("2026-04-04");
+  });
+
+  it("is the bare month without a start day", () => {
+    for (const none of [undefined, null, "", "2026-01"]) expect(billingDate("2026-04", none)).toBe("2026-04");
   });
 });
 
