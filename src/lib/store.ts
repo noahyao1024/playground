@@ -385,6 +385,11 @@ export async function deleteSubscription(id: string) {
  *  money in it. Or why it could not, the write itself standing either way. */
 export type AutoSettled = { settled: number; total: number } | { error: string };
 
+/** What a charge is for: its service's name, or the label it carries when it has none. */
+export function chargeName(charge: ChargeRecord, services: Service[]): string {
+  return services.find((s) => s.id === charge.service_id)?.name ?? charge.label ?? "?";
+}
+
 /** The wallet a person's charges come out of: their own, unless they pay from
  *  someone else's. */
 export function walletOf(subscribers: Subscriber[], id: string): string {
