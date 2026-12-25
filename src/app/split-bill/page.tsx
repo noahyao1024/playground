@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback, useMemo, useRef } from "react";
+import { useEffect, useState, useMemo, useRef } from "react";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -67,7 +67,7 @@ import {
   Plus, Trash2, Edit2, Check, X, Users, Settings,
   Search, Download, TrendingUp, Clock,
   ArrowUpDown, ArrowUp, ArrowDown, ChevronLeft, ChevronRight, BarChart3, Keyboard, MoreHorizontal,
-  Zap, Pause, Play, Receipt, Lock, CreditCard, Star,
+  Zap, Pause, Play, Receipt, Lock, CreditCard, Star, RotateCw,
 } from "lucide-react";
 import { PaidByPerson, SpendingByService } from "@/components/charts/spending-bars";
 
@@ -350,16 +350,6 @@ function SortHeader({
   );
 }
 
-/** A fresh object each call, like emptyChargeForm above it. A shared constant
- *  would have handed both failure paths the same arrays; freezing it would
- *  only have protected the outer object, since Object.freeze does not reach
- *  the arrays inside. Nothing mutates these today -- filteredCharges copies
- *  before it sorts -- but that is a property of the current callers, not
- *  something the value itself guarantees. */
-const emptyData = (): SubscriptionData => ({
-  services: [], subscribers: [], subscriptions: [], charges: [], payment_methods: [], wallet_entries: [],
-});
-
 export default function SubscriptionPage() {
   const { data: session } = useSession();
   const router = useRouter();
@@ -369,7 +359,7 @@ export default function SubscriptionPage() {
   const canEdit = session?.user?.canEdit === true;
 
   const [data, setData] = useState<SubscriptionData | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   // Opening the app is to see what is owed, not to manage subscriptions.
   const [activeTab, setActiveTab] = useState("charges");
   const [moreOpen, setMoreOpen] = useState(false);
@@ -424,17 +414,17 @@ export default function SubscriptionPage() {
     return false;
   }
 
-  const reload = useCallback(async () => {
+  /** Reads everything again. When that fails, what is on screen stays and the
+   *  failure is said: an empty page would read as everyone's charges gone. */
+  async function reload() {
     try {
-      const d = await fetchSubscriptionData();
-      setData(d);
+      setData(await fetchSubscriptionData());
     } catch (err) {
-      console.error("Failed to load data:", err);
-      setData(emptyData());
-    } finally {
-      setLoading(false);
+      const message = err instanceof Error ? err.message : String(err);
+      if (data) toast.error(`Could not refresh: ${message}`);
+      else setLoadError(message);
     }
-  }, []);
+  }
 
   // The mount load is spelled out here rather than calling reload(), for two
   // reasons. Its writes land in promise callbacks instead of synchronously in
@@ -446,11 +436,7 @@ export default function SubscriptionPage() {
     let alive = true;
     fetchSubscriptionData()
       .then((d) => { if (alive) setData(d); })
-      .catch((err) => {
-        console.error("Failed to load data:", err);
-        if (alive) setData(emptyData());
-      })
-      .finally(() => { if (alive) setLoading(false); });
+      .catch((err) => { if (alive) setLoadError(err instanceof Error ? err.message : String(err)); });
     return () => { alive = false; };
   }, []);
 
@@ -582,8 +568,15 @@ export default function SubscriptionPage() {
   }
 
   // ─── Loading ─────────────────────────────────────────────────────
-  if (loading) return <LoadingSkeleton />;
-  if (!data) return <div className="flex justify-center py-20 text-muted-foreground">Failed to load data</div>;
+  if (!data) {
+    return loadError === null ? <LoadingSkeleton /> : (
+      <div className="mx-auto max-w-md space-y-3 py-16 text-center">
+        <p className="text-sm font-medium">Could not load the split bill</p>
+        <p className="text-sm text-muted-foreground">{loadError}</p>
+        <Button variant="outline" size="sm" onClick={() => { setLoadError(null); void reload(); }}><RotateCw /> Try again</Button>
+      </div>
+    );
+  }
 
   // ─── Subscription actions ─────────────────────────────────────────
   async function handleAddSubscription() {

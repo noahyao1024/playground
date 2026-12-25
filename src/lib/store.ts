@@ -222,6 +222,14 @@ function localId(): string {
 
 // ─── Fetch all ───────────────────────────────────────────────────────
 
+/** A query's rows. A read that failed is thrown, never taken for an empty list:
+ *  the page would say that nobody owes anything. */
+async function rowsOf<T>(query: PromiseLike<{ data: unknown; error: { message: string } | null }>): Promise<T[]> {
+  const { data, error } = await query;
+  if (error) throw new Error(error.message);
+  return (data ?? []) as T[];
+}
+
 export async function fetchSubscriptionData(): Promise<SubscriptionData> {
   if (!supabase) return readLocal();
   // Bound to a local so the narrowing survives into the paging callbacks below;
@@ -237,29 +245,22 @@ export async function fetchSubscriptionData(): Promise<SubscriptionData> {
   // rows at a page boundary. A short read of wallet_entries would misstate a
   // balance, which is how someone ends up settling against money that is not
   // there.
-  const [{ data: services }, { data: subscribers }, { data: subscriptions }, charges, { data: payment_methods }, wallet_entries] = await Promise.all([
-    supabase.from("services").select("*").order("name"),
-    supabase.from("subscribers").select("*").order("name"),
-    supabase.from("subscriptions").select("*").order("created_at"),
+  const [services, subscribers, subscriptions, charges, payment_methods, wallet_entries] = await Promise.all([
+    rowsOf<Service>(db.from("services").select("*").order("name")),
+    rowsOf<Subscriber>(db.from("subscribers").select("*").order("name")),
+    rowsOf<Subscription>(db.from("subscriptions").select("*").order("created_at")),
     fetchAllRows<ChargeRecord>((from, to) =>
       db.from("charges").select("*").is("deleted_at", null)
         .order("created_at").order("id").range(from, to)
     ),
-    supabase.from("payment_methods").select(PUBLIC_CARD_COLUMNS).order("created_at"),
+    rowsOf<PaymentMethod>(db.from("payment_methods").select(PUBLIC_CARD_COLUMNS).order("created_at")),
     fetchAllRows<WalletEntry>((from, to) =>
       db.from("wallet_entries").select("*")
         .order("created_at", { ascending: false }).order("id", { ascending: false })
         .range(from, to)
     ),
   ]);
-  return {
-    services: (services ?? []) as Service[],
-    subscribers: (subscribers ?? []) as Subscriber[],
-    subscriptions: (subscriptions ?? []) as Subscription[],
-    charges,
-    payment_methods: (payment_methods ?? []) as PaymentMethod[],
-    wallet_entries,
-  };
+  return { services, subscribers, subscriptions, charges, payment_methods, wallet_entries };
 }
 
 /** Cardholder names and expiry dates, for the people who edit the split bill.
