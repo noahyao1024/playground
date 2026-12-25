@@ -744,6 +744,27 @@ describe("prepayments", () => {
     expect(mid.interest).toBe(3812.58);
   });
 
+  it("never adds to what is owed: where the month's interest is more than the lowered payment, the interest is paid", () => {
+    // 800,000 prepaid two days before the 14th repayment, over the 347 repayments then left.
+    const heavy = prepay("2021-02-13", 800_000, "reduce");
+    const left = owed13 - 800_000, i = 0.049 / 12, g = (1 + i) ** 347;
+    const payment = Math.round((left * i * g) / (g - 1) * 100) / 100;
+    // The balance before it for 28 days and what is left for 2, × 4.9% / 360.
+    const interest = Math.round(((owed13 * 28 + left * 2) * 100 * 4.9) / 36_000) / 100;
+    expect(interest).toBeGreaterThan(payment);
+    expect(loanSchedule(heavy).periods[13]).toMatchObject({ payment: interest, interest, principal: 0, balance: expect.closeTo(left, 2) });
+    expect(loanSchedule(heavy).periods[14].payment).toBe(payment);
+    // The same at a payment the bank states, whose balance is carried exactly.
+    const stated = loanSchedule({ ...heavy, payment: 5307.27 }).periods;
+    expect(stated[13]).toMatchObject({ principal: 0, balance: expect.closeTo(stated[12].balance - 800_000, 2) });
+    expect(stated[13].payment).toBe(stated[13].interest);
+    for (const periods of [loanSchedule(heavy).periods, stated]) {
+      expect(periods).toHaveLength(360);
+      expect(Math.min(...periods.map((p) => p.principal))).toBe(0);
+      expect(periods.at(-1)!.balance).toBe(0);
+    }
+  });
+
   it("counts it as paid only from its day", () => {
     const mid = prepay("2021-01-30", 100_000, "reduce");
     expect(loanStatus(mid, "2021-01-29").principal_left).toBe(owed13);

@@ -49,6 +49,14 @@ describe("pasted positions", () => {
     expect(positionsFromText("代码 数量 成本\n00700 100 300")).toEqual({ positions: [{ symbol: "0700.HK", quantity: 100, cost: 300 }] });
   });
 
+  it("read Costco, whose symbol is COST, where headings may stand", () => {
+    const costco = { symbol: "COST", quantity: 10, cost: 900 };
+    expect(positionsFromText("COST 10 900\nAAPL 5 150")).toEqual({ positions: [costco, { symbol: "AAPL", quantity: 5, cost: 150 }] });
+    expect(positionsFromText("Symbol,Quantity,Cost (USD)\nCOST,10,900")).toEqual({ positions: [costco] });
+    // Written wrong it is said, not skipped: importing removes what is not listed.
+    expect(positionsFromText("COST 10shares 900\nAAPL 5 150")).toEqual({ problem: "Line 1: write the symbol, the shares and the average cost, as AAPL 100 150.25" });
+  });
+
   it("say which line will not do, and why", () => {
     expect(positionsFromText("AAPL 100 150\nMSFT ten 98")).toEqual({ problem: "Line 2: write the symbol, the shares and the average cost, as AAPL 100 150.25" });
     expect(positionsFromText("AAPL 0 150")).toEqual({ problem: "Line 1: write the symbol, the shares and the average cost, as AAPL 100 150.25" });

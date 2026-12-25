@@ -30,11 +30,12 @@ export function StockImportDialog({ open, accounts, initial, onClose, onImported
   const [replace, setReplace] = useState(true);
   const [saving, setSaving] = useState(false);
   const [shownFor, setShownFor] = useState<string | null | undefined>(undefined);
-  // Opening it again starts from the account it was opened on.
+  // Each opening starts from the account it is opened on, wherever it was left:
+  // importing replaces what the account holds.
   if (open && shownFor !== initial) {
     setShownFor(initial);
     setAccountId(initial ?? accounts[0]?.id ?? null);
-  }
+  } else if (!open && shownFor !== undefined) setShownFor(undefined);
   const account = accounts.find((a) => a.id === accountId) ?? null;
   const held = account?.stock_positions?.length ?? 0;
   const parsed = text.trim() ? positionsFromText(text) : null;

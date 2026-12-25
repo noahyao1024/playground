@@ -22,6 +22,8 @@ const DAY = "2026-09-28";
 const RATES = { SGD: 0.2, USD: 0.125, HKD: 1 };
 let prices: Record<string, { price: number; currency: string; name?: string } | number>;
 let quotesAsked: string[];
+/** What a quote asked for now waits on before it is answered. */
+let yahoo: Promise<void>;
 
 const account = (id: string, extra: Row = {}): Row => ({
   id, name: id, institution: null, owner: null, region: "SG", currency: "SGD", kind: "asset", category: "investment",
@@ -56,6 +58,7 @@ beforeEach(async () => {
     NVDA: { price: 100, currency: "USD", name: "NVIDIA Corporation" },
   };
   quotesAsked = [];
+  yahoo = Promise.resolve();
   const realFetch = globalThis.fetch;
   vi.stubGlobal("fetch", async (url: string | URL | Request, init?: RequestInit) => {
     const href = String(url instanceof Request ? url.url : url);
@@ -66,6 +69,7 @@ beforeEach(async () => {
     if (href.includes("finance.yahoo.com")) {
       const symbol = decodeURIComponent(new URL(href).pathname.split("/").pop()!);
       quotesAsked.push(symbol);
+      await yahoo;
       const q = prices[symbol];
       if (q === undefined) return new Response(JSON.stringify({ chart: { result: null, error: { code: "Not Found" } } }), { status: 404 });
       if (typeof q === "number") return new Response("down", { status: q });
@@ -92,6 +96,20 @@ const positions = () => db.tables.finance_stock_positions;
 const balances = () => db.tables.finance_balances;
 const held = [{ symbol: "AAPL", quantity: 10, cost: 150 }, { symbol: "US.MSFT", quantity: 5, cost: 380 }, { symbol: "00700", quantity: 100, cost: 300 }];
 const importHeld = () => post({ action: "importStockPositions", account_id: BROKER, positions: held });
+
+/** Makes a change while a refresh waits for its prices, and lets the refresh finish. */
+async function duringRefresh(change: () => Row) {
+  let answer!: () => void;
+  yahoo = new Promise((resolve) => { answer = resolve; });
+  quotesAsked = [];
+  const refresh = post({ action: "revalueStocks" });
+  await vi.waitFor(() => expect(quotesAsked).toHaveLength(positions().length));
+  // What is asked for from here on is answered at once.
+  yahoo = Promise.resolve();
+  expect((await post(change())).status).toBe(200);
+  answer();
+  expect((await refresh).status).toBe(200);
+}
 
 describe("importing positions", () => {
   it("prices each against the quote source, keeps the currency it trades in, and records today's balance from them", async () => {
@@ -190,7 +208,7 @@ describe("changing positions", () => {
     await post({ action: "deleteStockPosition", id: ids[1] });
     const last = await post({ action: "deleteStockPosition", id: ids[2] });
     expect(last.status).toBe(200);
-    expect(last.body.balances).toEqual([expect.objectContaining({ as_of: DAY, amount: 0, liquid_share: 0, note: "No positions left" })]);
+    expect(last.body.balances).toEqual([expect.objectContaining({ as_of: DAY, amount: 0, liquid_share: null, note: "No positions left" })]);
     expect((await post({ action: "deleteStockPosition", id: ids[2] })).status).toBe(404);
   });
 });
@@ -207,6 +225,25 @@ describe("valuing again", () => {
     expect(body).toMatchObject({ recorded: [BROKER], priced: 2, failures: [{ symbol: "0700.HK", reason: "HTTP 503" }], skipped: [] });
     expect(body.accounts.map((a: Row) => a.id)).toEqual([BROKER]);
     expect(positions().find((p) => p.symbol === "0700.HK")!.price).toBe(400);
+  });
+
+  it.each<[string, (id: (symbol: string) => string) => Row, Array<[string, number]>, number]>([
+    ["edited", (id) => ({ action: "updateStockPosition", id: id("MSFT"), updates: { quantity: 2 } }), [["0700.HK", 100], ["AAPL", 10], ["MSFT", 2]], 3_200 + 1_280 + 8_000],
+    ["deleted", (id) => ({ action: "deleteStockPosition", id: id("MSFT") }), [["0700.HK", 100], ["AAPL", 10]], 3_200 + 8_000],
+    ["added", () => ({ action: "addStockPosition", account_id: BROKER, symbol: "NVDA", quantity: 10, cost: 50 }), [["0700.HK", 100], ["AAPL", 10], ["MSFT", 5], ["NVDA", 10]], 14_400 + 1_600],
+    ["replaced", () => ({ action: "importStockPositions", account_id: BROKER, positions: [{ symbol: "AAPL", quantity: 7, cost: 110 }] }), [["AAPL", 7]], 2_240],
+  ])("leaves a position %s while the prices were on their way as it was left, and values it so", async (_, change, left, worth) => {
+    await importHeld();
+    await duringRefresh(() => change((symbol) => positions().find((p) => p.symbol === symbol)!.id as string));
+    expect(positions().map((p) => [p.symbol, p.quantity]).sort()).toEqual(left);
+    expect(balances().map((b) => [b.as_of, b.amount])).toEqual([[DAY, worth]]);
+  });
+
+  it("does not bring back the last position, deleted while its price was on its way", async () => {
+    await post({ action: "importStockPositions", account_id: BROKER, positions: [{ symbol: "AAPL", quantity: 1, cost: 1 }] });
+    await duringRefresh(() => ({ action: "deleteStockPosition", id: positions()[0].id }));
+    expect(positions()).toEqual([]);
+    expect(balances().map((b) => [b.as_of, b.amount])).toEqual([[DAY, 0]]);
   });
 
   it("values at the prices kept when asked, fetching nothing", async () => {
@@ -234,6 +271,13 @@ describe("what counts as liquid", () => {
     id, account_id, as_of, currency: "SGD", amount, cny_rate: 5, sgd_rate: 1, rate_date: as_of, liquid_share, note: null,
   });
   const summary = async (query = "?liquid_only=1") => (await SUMMARY(request(`/api/finance/summary${query}`))).json();
+
+  it("is all of what is recorded by hand once every position is sold", async () => {
+    await importHeld();
+    for (const p of [...positions()]) await post({ action: "deleteStockPosition", id: p.id });
+    await post({ action: "recordBalances", as_of: DAY, entries: [{ account_id: BROKER, amount: 5_000 }] });
+    expect((await summary()).accounts.find((a: Row) => a.id === BROKER).weight).toBe(1);
+  });
 
   it("is each day's own share, as the balance recorded it", async () => {
     await standIn({ finance_balances: [balance("b1", "2026-09-01", 10_000, 0.25), balance("b2", DAY, 12_000, 0.5)] });

@@ -747,19 +747,23 @@ function repayments(terms: LoanTerms): LoanPeriod[] {
     }
 
     balanceDays += balance * (span - counted);
+    // A prepayment that lowers the payment can leave it under the month's interest,
+    // run up on what was owed before: the interest is then what is paid, and none of
+    // the principal -- a repayment never adds to what is owed.
     let principal: number, interest: number;
     if (carried) {
       // What the bank runs up, unrounded; the first repayment's as it was charged.
       const accrued = k === 1 && terms.firstInterest != null
         ? exactCentsOf(terms.firstInterest)
         : counted === 0 ? exactInterest(exact, rate, basis, span) : exactInterest(plus(exactDays, times(exact, span - counted)), rate, basis);
-      const after = plus(exact, plusCents(accrued, -payment));
+      const short = centsOf(accrued) > payment;
+      const after = short ? exact : plus(exact, plusCents(accrued, -payment));
       const shown = centsOf(after);
       // The last repayment clears what the plan shows owing, with its interest
       // to the cent; so does one that would repay more.
       const last = k === end || shown <= 0;
       principal = last ? balance : balance - shown;
-      interest = last ? centsOf(accrued) : payment - principal;
+      interest = last || short ? centsOf(accrued) : payment - principal;
       exact = last ? ZERO : after;
     } else {
       interest = k === 1 && terms.firstInterest != null
@@ -767,7 +771,7 @@ function repayments(terms: LoanTerms): LoanPeriod[] {
         : method === "flat" ? flatInterest() : interestOn(balanceDays, rate, basis);
       const due = method === "equal_principal" ? part : method === "interest_only" ? 0 : payment - interest;
       // The last repayment clears what is left, and so does one that would repay more.
-      principal = k === end ? balance : Math.min(due, balance);
+      principal = k === end ? balance : Math.min(Math.max(0, due), balance);
     }
     balance -= principal;
     periods.push({ n: k, date, rate, payment: principal + interest, principal, interest, balance, ...(prepaid.length ? { prepaid } : {}) });
