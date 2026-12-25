@@ -26,7 +26,8 @@ export function RecordDialog({ day, accounts, balances, onClose, onSaved }: {
   onSaved: (written: FinanceBalance[]) => void;
 }) {
   return (
-    <Dialog open={day !== null} onOpenChange={(o) => { if (!o) onClose(); }}>
+    // Not by a click beside it, which would lose every amount typed.
+    <Dialog open={day !== null} onOpenChange={(o) => { if (!o) onClose(); }} disablePointerDismissal>
       <DialogContent className="sm:max-w-lg">
         {day !== null && <RecordForm key={day} initialDay={day} accounts={accounts} balances={balances} onClose={onClose} onSaved={onSaved} />}
       </DialogContent>

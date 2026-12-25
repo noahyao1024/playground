@@ -187,7 +187,8 @@ export function AccountDialog({ open, account, hasBalances, owners, onClose, onS
 }) {
   const nameRef = useRef<HTMLInputElement>(null);
   return (
-    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
+    // Not by a click beside it, which would lose what has been filled in.
+    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }} disablePointerDismissal>
       {/* Straight to the name -- except by touch, where focusing a field would
           throw up the keyboard over the form before it has been read. */}
       <DialogContent

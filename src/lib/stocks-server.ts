@@ -48,14 +48,21 @@ export async function revalueStocks(db: SupabaseClient, {
     if (accountId) q = q.eq("id", accountId);
     return q.order("created_at").order("id").range(from, to);
   })).filter((a) => a.kind === "asset" && !a.archived_at);
-  const byAccount = new Map(accounts.map((a) => [a.id, [] as StockPosition[]]));
-  for (const p of positions) byAccount.get(p.account_id)?.push(p);
-  const held = [...byAccount].filter(([, list]) => list.length > 0);
+  const heldOf = (rows: StockPosition[]) => {
+    const byAccount = new Map(accounts.map((a) => [a.id, [] as StockPosition[]]));
+    for (const p of rows) byAccount.get(p.account_id)?.push(p);
+    return [...byAccount].filter(([, list]) => list.length > 0);
+  };
+  let held = heldOf(positions);
   const out: Revaluation = { recorded: [], priced: 0, failures: [], skipped: [], balances: [] };
   if (held.length === 0) return out;
 
   const symbols = [...new Set(held.flatMap(([, list]) => list.map((p) => p.symbol)))];
   const fetched = quotes === false ? new Map() : quotes instanceof Map ? quotes : await quotesFor(symbols);
+  // Fetching them takes seconds, and the page fetches by itself when it opens:
+  // what the owner has edited, added or removed meanwhile is what is valued.
+  if (quotes === true) held = heldOf(await readStockPositions(db, accountId));
+  if (held.length === 0) return out;
   const currencies = [...new Set([...held.flatMap(([id, list]) => [accounts.find((a) => a.id === id)!.currency, ...list.map((p) => p.currency)])])];
   // Throws rather than guess, as recording a balance by hand does.
   const rates = await ratesOn(today, currencies.filter(isFinanceCurrency));
@@ -104,8 +111,12 @@ export async function revalueStocks(db: SupabaseClient, {
   }
 
   if (repriced.length) {
-    const { error } = await db.from("finance_stock_positions").upsert(repriced, { onConflict: "id" });
-    if (error) throw error;
+    // The price alone, on rows still there: a whole row would put back the shares
+    // and cost it was read with, and a position since deleted.
+    const written = await Promise.all(repriced.map(({ id, price, fx, priced_at, name }) =>
+      db.from("finance_stock_positions").update({ price, fx, priced_at, name }).eq("id", id)));
+    const failed = written.find((w) => w.error);
+    if (failed) throw failed.error;
     out.priced = repriced.length;
   }
   if (rows.length) {

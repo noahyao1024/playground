@@ -37,11 +37,12 @@ export function RsuGrantDialog({ open, grant, account, rules, onClose, onSaved }
   const [form, setForm] = useState<Form>(() => formOf(grant, rules));
   const [shownFor, setShownFor] = useState<RsuGrant | null | undefined>(undefined);
   const [saving, setSaving] = useState(false);
-  // Opening the dialog on another grant starts from that grant.
+  // Each opening starts from the grant it is opened on, or from none: not from the
+  // one just added, nor from an edit that was cancelled.
   if (open && shownFor !== grant) {
     setShownFor(grant);
     setForm(formOf(grant, rules));
-  }
+  } else if (!open && shownFor !== undefined) setShownFor(undefined);
   const set = (patch: Partial<Form>) => setForm((f) => ({ ...f, ...patch }));
   const parsed = form.tranches.trim() ? tranchesFromText(form.tranches) : null;
   const total = parsed && "tranches" in parsed ? parsed.tranches.reduce((n, t) => n + t.shares, 0) : 0;
@@ -70,7 +71,8 @@ export function RsuGrantDialog({ open, grant, account, rules, onClose, onSaved }
   }
 
   return (
-    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
+    // Not by a click beside it, which would lose what has been filled in.
+    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }} disablePointerDismissal>
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{grant ? `Edit ${grant.grant_no}` : "Add a grant"}</DialogTitle>

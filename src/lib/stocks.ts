@@ -94,7 +94,8 @@ export function positionsFromText(text: string): { positions: PositionInput[] } 
     if (fields.length < 3) fields = line.split(/\s*[,;]\s*/);
     fields = fields.filter(Boolean);
     // Headings, above the first position: Symbol Quantity Cost, 代码 数量 成本.
-    if (positions.length === 0 && HEADINGS.test(line)) continue;
+    // They hold no figure, which tells them from Costco: COST 10 900.
+    if (positions.length === 0 && HEADINGS.test(line) && !/\d/.test(line)) continue;
     const [rawSymbol, rawQuantity, rawCost, rawCurrency] = fields;
     const symbol = rawSymbol ? normalizeSymbol(rawSymbol) : null;
     const quantity = rawQuantity ? number(rawQuantity) : Number.NaN;

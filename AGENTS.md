@@ -210,7 +210,9 @@ are public too, so print the *shape* of a secret when diagnosing one, never the 
   agent gets 429, so it sends a short one, and a symbol it cannot price keeps its last price.
   `revalueStocks` (`src/lib/stocks-server.ts`) prices them and records the account's balance
   for the day with `liquid_share`: the value in positions up more than `liquid_min_gain`
-  percent (10 unless set). Liquidity reads, in order: set by hand, the balance's own
+  percent (10 unless set). The page asks for that by itself when it opens, and the quotes take
+  seconds, so it values what is held once they are in and writes the prices alone: whole rows
+  written back undid whatever the owner had changed meanwhile. Liquidity reads, in order: set by hand, the balance's own
   `liquid_share`, RSUs, positions, the category — pass the balance to `liquidityOf(a, day,
   balance)`. `/api/cron/stocks` answers in counts only: the Daily jobs log is public. Never
   put the owner's holdings in the repository; the tests use made-up ones.

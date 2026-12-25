@@ -659,7 +659,8 @@ async function deleteStockPosition(db: SupabaseClient, id: unknown) {
     const unit = rates.rates[account.currency];
     const { data: written, error: writeError } = await db.from("finance_balances").upsert({
       account_id: accountId, as_of: day, currency: account.currency, amount: 0, cny_rate: unit.cny, sgd_rate: unit.sgd,
-      rate_date: rates.date, liquid_share: 0, note: "No positions left",
+      // No share of nothing: one of 0 would stay with an amount recorded over it today.
+      rate_date: rates.date, liquid_share: null, note: "No positions left",
     }, { onConflict: "account_id,as_of" }).select();
     if (writeError) throw writeError;
     return json({ account, balances: written ?? [], recorded: [accountId], priced: 0, failures: [], skipped: [] });
