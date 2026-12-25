@@ -370,6 +370,7 @@ describe("recording balances", () => {
     const refused: Array<[string, Row[]]> = [
       ["2026-10-01", [{ account_id: DBS, amount: 1 }]],
       ["2026-02-30", [{ account_id: DBS, amount: 1 }]],
+      ["2026-13-01", [{ account_id: DBS, amount: 1 }]],
       ["30/09/2026", [{ account_id: DBS, amount: 1 }]],
       ["2026-09-30", []],
       ["2026-09-30", [{ account_id: DBS, amount: "1000" }]],

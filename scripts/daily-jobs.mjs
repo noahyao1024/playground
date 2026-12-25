@@ -127,7 +127,7 @@ export function judgeBill(answer) {
   const auto = body.auto_settled;
   const settled = typeof auto?.settled === "number" ? `, ${auto.settled} settled from wallets` : "";
   const text = `${body.month}: ${body.generated} charge(s) generated${settled}`;
-  if (skipped) return { ok: false, text: `${text}, ${skipped} skipped with no rate for their currency` };
+  if (skipped) return { ok: false, text: `${text}, ${skipped} skipped with no exchange rate` };
   // Billed, but what the wallets cover was left unpaid; the owner should hear.
   if (typeof auto?.error === "string") return { ok: false, text: `${text}; settling from wallets failed: ${auto.error}` };
   return { ok: true, text };

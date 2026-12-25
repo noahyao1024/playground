@@ -10,11 +10,11 @@
  * charge is wrong the fix is a wallet entry, not a rewrite. Deleted charges are
  * left out too: nobody owes them, so there is nothing to reprice.
  *
- * Rates come from the deployed app's own /api/exchange-rate, the endpoint the
- * billing run itself asks, so a repriced charge lands on exactly the figure a
- * freshly billed one would: the same source, the same rounding, every currency
- * billing knows, and production's FX_MARKUP rather than a local guess at it. A
- * month the endpoint cannot answer from published history is skipped, not
+ * Rates come from the deployed app's own /api/exchange-rate, which works them out
+ * as billing does, so a repriced charge lands on exactly the figure a freshly
+ * billed one would: the same source, the same day, the same rounding, every
+ * currency billing knows, and production's FX_MARKUP rather than a local guess at
+ * it. A month the endpoint cannot answer from published history is skipped, not
  * priced from a fallback. PLAYGROUND_URL points it at another deployment.
  *
  * Reads credentials from .env.production (NEXT_PUBLIC_SUPABASE_URL and
@@ -51,17 +51,16 @@ const fmtRate = (n) => (n >= 1 ? n.toFixed(4) : n.toPrecision(6));
 
 let markup = null;
 const rateCache = new Map();
-/** Settlement rates for a billing month, asked the way billing asks: for the 1st,
- *  which the endpoint resolves back to the last trading day before it. Null when
- *  the answer is not published history. */
+/** Settlement rates for a billing month, asked the way billing asks: for the day
+ *  before it begins. Null when the answer is not published history. */
 async function ratesFor(month) {
   if (rateCache.has(month)) return rateCache.get(month);
-  const res = await fetch(`${APP}/api/exchange-rate?date=${month}-01`);
+  const eve = new Date(Date.parse(`${month}-01T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+  const res = await fetch(`${APP}/api/exchange-rate?date=${eve}`);
   if (!res.ok) throw new Error(`Rate lookup failed for ${month}: ${res.status}`);
   const d = await res.json();
-  // Anything but "historical" is a fallback: a cached live rate, the last one
-  // recorded, a constant. Good enough to keep billing moving; not good enough
-  // to correct a charge with after the fact.
+  // Anything but "historical" is a fallback: a rate kept from before, or the
+  // last one recorded. Good enough to show; not to correct a charge with.
   const out = d.source === "historical" ? d.rates : null;
   if (out && markup === null) markup = d.markup;
   rateCache.set(month, out);

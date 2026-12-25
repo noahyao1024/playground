@@ -139,6 +139,12 @@ are public too, so print the *shape* of a secret when diagnosing one, never the 
   wallet is `coalesce(pays_from, id)`, one level deep, which a trigger holds. Reversing
   a settlement does not stop the next run paying the charge again while the wallet
   covers it; to stop paying a charge, delete it.
+- What a charge is priced at is `src/lib/settlement-rates.ts`: a month's bill at the last
+  rates published before it began, whenever it is written. No rate, no charge: it is skipped,
+  reported and written by the next run. Never let billing fall back on a constant or an older
+  rate, nor ask the site's own address for anything: Vercel Cron calls the deployment's
+  `*.vercel.app` one, which answers with Vercel's sign-in page. October to December 2026 were
+  billed at constants that way, and every run reported success.
 - Who may do what is `src/lib/access.ts`: `FINANCE_OWNER` sees `/finance` and `/housing`,
   `ALLOWED_EMAILS` edit the split bill, and the addresses in `ADMIN_EMAILS` — set on Vercel
   only — have all of the owner's rights. Never write another address into this repository: it

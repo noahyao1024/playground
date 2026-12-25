@@ -1,5 +1,6 @@
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import { fetchAllRows } from "./paginate";
+import { publishedRates, settlementRates, type Rates } from "./settlement-rates";
 
 export function getServerSupabase(): SupabaseClient | null {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -56,44 +57,29 @@ function monthRange(startMonth: string, endMonth: string): string[] {
   return months;
 }
 
-/** Settlement rates — mid-market with the FX markup already applied.
- *
- *  Pass the billing month to price it at the rate that held then. Billing March
- *  in September at September's rate is how the first half of this year was
- *  under-collected by up to 3.8%: one rate stayed pinned across five months while
- *  the real one fell 3.5%.
- *
- *  The endpoint owns the markup and its own fallbacks; these constants only cover
- *  it being unreachable entirely. */
-export async function fetchExchangeRates(baseUrl?: string, month?: string): Promise<Record<string, number>> {
-  const defaults: Record<string, number> = { USD: 6.79, SGD: 5.35, JPY: 0.0425 };
-  try {
-    const base = baseUrl ? `${baseUrl}/api/exchange-rate` : "/api/exchange-rate";
-    // The 1st of the billing month; the source resolves a non-trading day back to
-    // the last one before it.
-    const url = month ? `${base}?date=${month}-01` : base;
-    const res = await fetch(url, { next: { revalidate: 600 } });
-    if (!res.ok) return defaults;
-    const data = await res.json();
-    return Object.keys(data?.rates ?? {}).length > 0 ? { ...defaults, ...data.rates } : defaults;
-  } catch {
-    return defaults;
-  }
-}
+/** The day before a month begins. Its rate is out by the time the month's bill is. */
+const eveOf = (month: string) => new Date(Date.parse(`${month}-01T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
 
-/** Rates for one billing month. A catch-up run spans several months, and each has
- *  to be priced at its own — one shared rate is how February through June all went
+/** What each month's foreign charges are settled at: the last rates published
+ *  before it began, marked up. A bill on the 1st can know no later one, and one
+ *  caught up weeks after asks for the same day, so the two agree.
+ *
+ *  Each month at its own: one shared rate is how February through June all went
  *  out at 5.2744 while the market moved 3.5% underneath them. Memoised, so a run
- *  fetches each month once however many subscriptions it touches. */
-export function monthlyRates(baseUrl?: string, override?: Record<string, number>) {
-  const seen = new Map<string, Record<string, number>>();
-  return async (month: string): Promise<Record<string, number>> => {
-    if (override) return override;
-    const hit = seen.get(month);
-    if (hit) return hit;
-    const fetched = await fetchExchangeRates(baseUrl, month);
-    seen.set(month, fetched);
-    return fetched;
+ *  asks for each month once however many subscriptions it touches.
+ *
+ *  Nothing stands in for a month whose rates cannot be had. The answer is empty,
+ *  its charges are skipped and reported, and the next run writes them. This used
+ *  to ask the site's own /api/exchange-rate and fall back on constants. Vercel
+ *  Cron calls the deployment's own address, which is behind Vercel's sign-in, so
+ *  that request was never answered: October to December 2026 went out at the
+ *  constants, SGD up to 2.6% too high, and every run reported success. */
+export function monthlyRates() {
+  const seen = new Map<string, Promise<Rates>>();
+  return (month: string): Promise<Rates> => {
+    const rates = seen.get(month) ?? publishedRates(eveOf(month)).then((got) => (got ? settlementRates(got.mid) : {}));
+    seen.set(month, rates);
+    return rates;
   };
 }
 

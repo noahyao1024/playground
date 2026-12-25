@@ -41,7 +41,11 @@ export function addMonths(day: string, months: number): string {
   return `${year}-${String(month).padStart(2, "0")}-${String(date).padStart(2, "0")}`;
 }
 
-/** A real calendar day, YYYY-MM-DD: 2026-02-30 has the shape and is not one. */
+/** A real calendar day, YYYY-MM-DD: 2026-02-30 has the shape and is not one, and
+ *  neither is 2026-13-01, which is no date at all -- asking that for its ISO form
+ *  throws. */
 export function isRealDay(day: unknown): day is string {
-  return typeof day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(day) && new Date(`${day}T00:00:00Z`).toISOString().startsWith(day);
+  if (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
+  const at = new Date(`${day}T00:00:00Z`);
+  return !Number.isNaN(at.getTime()) && at.toISOString().startsWith(day);
 }
