@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { stubFrankfurter } from "../helpers/frankfurter";
 import { calls, startPostgrest, type Row, type StandIn } from "../helpers/postgrest";
 import { generateChargesForMonth, getServerSupabase, monthlyRates } from "@/lib/billing";
+import { resumed } from "@/lib/store";
 
 const ANN = "p-ann", BEA = "p-bea";
 const SVC = "s-svc";
@@ -109,6 +110,28 @@ describe("generateChargesForMonth", () => {
     expect(result.generated).toBe(1);
     expect(db.tables.charges.map((c) => c.subscriber_id)).toEqual([ANN]);
     expect(calls(db, "subscriptions")).toEqual([`GET active=eq.true&subscriber_id=eq.${ANN}`]);
+  });
+});
+
+describe("a subscription paused and activated again", () => {
+  it.each(["2026-01-15", "2026-01-31", null])("is not billed for the months it was paused (start date %s)", async (start_date) => {
+    const supabase = await start(tables({
+      subscriptions: [{ id: "sub-ann", subscriber_id: ANN, service_id: SVC, start_date, created_at: "2026-01-20T02:00:00Z", active: true }],
+    }));
+    const [sub] = db.tables.subscriptions;
+    const bill = (month: string) => generateChargesForMonth(supabase, month, async () => ({ SGD: 5 }));
+    await bill("2026-03");
+    sub.active = false;
+    await bill("2026-06");
+    Object.assign(sub, resumed(sub as unknown as Parameters<typeof resumed>[0], "2026-07"));
+    await bill("2026-08");
+    expect(db.tables.charges.map((c) => c.period_start)).toEqual(["2026-01", "2026-02", "2026-03", "2026-07", "2026-08"]);
+  });
+
+  it("keeps its start date when that is this month's or still to come", () => {
+    expect(resumed({ start_date: "2026-07-04" }, "2026-07")).toEqual({ active: true });
+    expect(resumed({ start_date: "2026-09-01" }, "2026-07")).toEqual({ active: true });
+    expect(resumed({ start_date: "2025-11-30" }, "2026-02")).toEqual({ active: true, start_date: "2026-02-28" });
   });
 });
 

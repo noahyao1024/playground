@@ -19,12 +19,17 @@ import { Input } from "@/components/ui/input";
  *  canonical value takes over, which is what normalises "007" to 7. An empty
  *  field reports `emptyValue` rather than NaN, and input that does not parse
  *  is shown but not reported, so a stray "-" cannot overwrite a good number.
+ *
+ *  Scrolling with the pointer over the field lets go of it. A browser steps a
+ *  focused number field by the wheel instead of scrolling the page, so a top-up
+ *  of 500 was posted as 499.95 by whoever scrolled down to the button.
  */
 function NumberInput({
   value,
   onValueChange,
   emptyValue = 0,
   onBlur,
+  onWheel,
   ...props
 }: Omit<React.ComponentProps<typeof Input>, "type" | "value" | "onChange"> & {
   value: number;
@@ -54,6 +59,10 @@ function NumberInput({
       onBlur={(e) => {
         setDraft(null);
         onBlur?.(e);
+      }}
+      onWheel={(e) => {
+        e.currentTarget.blur();
+        onWheel?.(e);
       }}
     />
   );

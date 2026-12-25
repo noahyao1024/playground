@@ -149,7 +149,13 @@ are public too, so print the *shape* of a secret when diagnosing one, never the 
   reported and written by the next run. Never let billing fall back on a constant or an older
   rate, nor ask the site's own address for anything: Vercel Cron calls the deployment's
   `*.vercel.app` one, which answers with Vercel's sign-in page. October to December 2026 were
-  billed at constants that way, and every run reported success.
+  billed at constants that way, and every run reported success. A charge added by hand is priced
+  by `priceOf` in `src/lib/manual-charge.ts` from its form and its day's rates, whenever it is
+  drawn or added: never keep a rate in the form, where a field filled in later leaves it stale.
+- Billing fills every month since `start_date` without a charge, so nothing may set a paused
+  subscription active without moving that on (`resumed` in `src/lib/store.ts`), or every month
+  it was paused is billed. Add up money with `sumCNY`: floats leave a wallet that holds exactly
+  what is owed a hair short of it.
 - Who may do what is `src/lib/access.ts`: `FINANCE_OWNER` sees `/finance` and `/housing`,
   `ALLOWED_EMAILS` edit the split bill, and the addresses in `ADMIN_EMAILS` — set on Vercel
   only — have all of the owner's rights. Never write another address into this repository: it

@@ -157,6 +157,39 @@ describe("walletBalance", () => {
     expect(store.walletBalance(entries, "a")).toBe(100);
     expect(store.walletBalance(entries, "nobody")).toBe(0);
   });
+
+  it("covers what is owed when it was topped up with exactly that", () => {
+    const owed = store.sumCNY(["108.9", 108.9, 108.9]); // 326.70000000000005 added as they are
+    expect(owed).toBe(326.7);
+    const topUp = { id: "1", subscriber_id: "a", amount_cny: 326.7, kind: "topup" as const };
+    expect(store.walletBalance([topUp], "a") < owed).toBe(false);
+    const spent = [108.9, 108.9, 108.9].map((amount, i) => ({ id: `c${i}`, subscriber_id: "a", amount_cny: -amount, kind: "charge" as const }));
+    expect(store.walletBalance([topUp, ...spent], "a").toFixed(2)).toBe("0.00");
+  });
+});
+
+describe("a row added twice", () => {
+  const topUp = { subscriber_id: "a", amount_cny: 300, kind: "topup" as const, note: null };
+
+  it("goes once when the second is sent before the first is answered, as a double click sends it", async () => {
+    await Promise.all([store.addWalletEntry(topUp), store.addWalletEntry(topUp)]);
+    expect(sent.map((c) => c.body.table)).toEqual(["wallet_entries"]);
+  });
+
+  it("goes again once the first is in, or has failed, and at once when it says something else", async () => {
+    await store.addWalletEntry(topUp);
+    await store.addWalletEntry(topUp);
+    expect(sent).toHaveLength(2);
+    await Promise.all([store.addWalletEntry(topUp), store.addWalletEntry({ ...topUp, amount_cny: 301 })]);
+    expect(sent).toHaveLength(4);
+
+    refuse = () => "the database fell over";
+    const both = await Promise.allSettled([store.addWalletEntry(topUp), store.addWalletEntry(topUp)]);
+    expect(both.map((r) => r.status)).toEqual(["rejected", "rejected"]);
+    refuse = () => undefined;
+    await store.addWalletEntry(topUp);
+    expect(sent).toHaveLength(6);
+  });
 });
 
 describe("whose wallet pays", () => {
