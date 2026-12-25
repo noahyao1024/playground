@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
+import { judgeBill } from "../../scripts/daily-jobs.mjs";
+import { stubFrankfurter } from "../helpers/frankfurter";
 import { startPostgrest, type Row, type StandIn } from "../helpers/postgrest";
 
 const session = vi.hoisted(() => ({ current: { user: { email: "hi@noahyao.me" } } as { user: { email: string } } | null }));
@@ -17,10 +19,18 @@ let db: StandIn;
 let rpcArgs: Array<[string, Row]>;
 /** What auto_settle answers next. */
 let autoReply: { status: number; body: unknown };
+/** Whether the source of exchange rates is up, and the days it was asked about. */
+let ratesUp: boolean;
+let ratesAsked: string[];
 beforeEach(async () => {
   session.current = { user: { email: "hi@noahyao.me" } };
   rpcArgs = [];
   autoReply = { status: 200, body: [{ wallet: "p-ann", settled: 2, total: 106, balance_left: 4 }] };
+  ratesUp = true;
+  // 5 CNY to the SGD before September, 5.2 before October: 5.05 and 5.252 with the markup.
+  ratesAsked = stubFrankfurter((day) => ratesUp
+    ? { body: { date: day, rates: { CNY: 6.5, SGD: day < "2026-09" ? 1.3 : 1.25 } } }
+    : { status: 503, body: "" });
   const record = (name: string, reply: (args: Row) => { status: number; body: unknown }) =>
     (args: Row) => { rpcArgs.push([name, args]); return reply(args); };
   db = await startPostgrest(
@@ -39,9 +49,8 @@ beforeEach(async () => {
         unsettle_charge: record("unsettle_charge", () => ({ status: 200, body: 100 })),
         auto_settle: record("auto_settle", () => autoReply),
       },
-      other: (req) => req.path === "/api/exchange-rate"
-        ? { status: 200, body: { rates: { SGD: 5.3 }, source: "historical" } }
-        : undefined,
+      // The address Vercel Cron calls is the deployment's own, behind Vercel's sign-in.
+      other: () => ({ status: 302, headers: { location: "/sso-api" } }),
     },
   );
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", db.url);
@@ -49,6 +58,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   vi.useRealTimers();
   await db.close();
 });
@@ -114,11 +124,33 @@ describe("GET /api/cron/bill", () => {
     expect(body.month).toBe("2026-10");
     expect(body.generated).toBe(2); // September and October, each once
     expect(db.tables.charges.map((c) => [c.period_start, c.exchange_rate, c.total_cny])).toEqual([
-      ["2026-09", 5.3, 53],
-      ["2026-10", 5.3, 53],
+      ["2026-09", 5.05, 50.5],
+      ["2026-10", 5.252, 52.52],
     ]);
-    const asked = db.requests.filter((r) => r.path === "/api/exchange-rate").map((r) => r.params.get("date"));
-    expect(asked).toEqual(["2026-09-01", "2026-10-01"]);
+    // From the source itself: the site's own address answered with a sign-in page
+    // from October to December, and three bills went out at constants.
+    expect(ratesAsked).toEqual(["2026-08-31", "2026-09-30"]);
+    expect(db.requests.filter((r) => !r.path.startsWith("/rest/v1/"))).toEqual([]);
+  });
+
+  it("bills nothing at a rate it had to guess: says so, fails the daily run, and the next one bills it", async () => {
+    vi.stubEnv("CRON_SECRET", "s3cret");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-01T00:00:00Z"));
+    ratesUp = false;
+    const res = await cron(request({ authorization: "Bearer s3cret" }));
+    const body = await res.json();
+    expect(body.generated).toBe(0);
+    expect(body.skipped.map((s: Row) => s.month)).toEqual(["2026-09", "2026-10"]);
+    expect(db.tables.charges).toEqual([]);
+    expect(judgeBill({ status: res.status, body })).toEqual({
+      ok: false, text: "2026-10: 0 charge(s) generated, 2 settled from wallets, 2 skipped with no exchange rate",
+    });
+
+    ratesUp = true;
+    vi.setSystemTime(new Date("2026-10-02T00:00:00Z"));
+    expect((await (await cron(request({ authorization: "Bearer s3cret" }))).json()).generated).toBe(2);
+    expect(db.tables.charges.map((c) => c.exchange_rate)).toEqual([5.05, 5.252]);
   });
 
   it("bills nothing more when it runs again the same month -- what makes the retries on the 2nd and 3rd safe", async () => {
@@ -182,6 +214,14 @@ describe("POST /api/bill-now", () => {
     expect(one.body.auto_settled).toEqual({ settled: 2, total: 106 });
     await bill({ month: "2026-10" });
     expect(rpcArgs).toEqual([["auto_settle", { p_people: ["p-ann"] }], ["auto_settle", { p_people: null }]]);
+  });
+
+  it("refuses a month that has not begun, which has no rate yet", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-10-31T15:00:00Z") }); // still October in Singapore
+    expect(await bill({ month: "2026-11" })).toEqual({ status: 400, body: { error: "2026-11 has not begun yet" } });
+    expect(db.tables.charges).toEqual([]);
+    vi.setSystemTime(new Date("2026-10-31T17:00:00Z")); // and now November
+    expect((await bill({ month: "2026-11" })).body.generated).toBe(3);
   });
 });
 

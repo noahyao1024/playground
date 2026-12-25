@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { dayInSG, monthInSG, todayInSG } from "@/lib/dates";
+import { dayInSG, isRealDay, monthInSG, todayInSG } from "@/lib/dates";
 
 describe("dates in Singapore", () => {
   afterEach(() => { vi.useRealTimers(); });
@@ -29,5 +29,18 @@ describe("dates in Singapore", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-31T16:00:00Z"));
     expect(monthInSG()).toBe("2027-01");
+  });
+});
+
+describe("isRealDay", () => {
+  it("knows a day on the calendar", () => {
+    expect(["2026-12-31", "2028-02-29"].map(isRealDay)).toEqual([true, true]);
+  });
+
+  it("is false, and never throws, for a day that is not one", () => {
+    // Asking for the ISO form of 2026-13-01 throws, which a form reading a date as
+    // it is typed cannot afford and an API answers with a 500.
+    const not = ["2026-02-30", "2026-13-01", "2026-00-10", "2026-01-32", "2026-01-00", "2026-1-1", "", null, 20260101];
+    expect(not.map(isRealDay)).toEqual(not.map(() => false));
   });
 });

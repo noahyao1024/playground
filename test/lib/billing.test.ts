@@ -1,6 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { stubFrankfurter } from "../helpers/frankfurter";
 import { calls, startPostgrest, type Row, type StandIn } from "../helpers/postgrest";
-import { fetchExchangeRates, generateChargesForMonth, getServerSupabase, monthlyRates } from "@/lib/billing";
+import { generateChargesForMonth, getServerSupabase, monthlyRates } from "@/lib/billing";
 
 const ANN = "p-ann", BEA = "p-bea";
 const SVC = "s-svc";
@@ -111,40 +112,22 @@ describe("generateChargesForMonth", () => {
   });
 });
 
-describe("rates", () => {
-  let rates: StandIn;
-  let answers: Record<string, { status: number; body?: unknown }>;
-  beforeEach(async () => {
-    answers = {};
-    rates = await startPostgrest({}, {
-      other: (req) => answers[req.params.get("date") ?? "latest"] ?? { status: 500, body: { error: "no" } },
-    });
-  });
-  afterEach(async () => { await rates.close(); });
+describe("monthlyRates", () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
 
-  it("asks for each month once, on its 1st, however many subscriptions need it", async () => {
-    answers["2026-01-01"] = { status: 200, body: { rates: { SGD: 5.3 } } };
-    answers["2026-02-01"] = { status: 200, body: { rates: { SGD: 5.25 } } };
-    const forMonth = monthlyRates(rates.url);
+  it("asks once for each month, for the last rates published before it began", async () => {
+    // What a bill on the 1st can know, and what one weeks late asks for too.
+    const asked = stubFrankfurter((day) => ({ body: { date: day, rates: { CNY: 7, SGD: day === "2025-12-31" ? 1.4 : 1.25 } } }));
+    const forMonth = monthlyRates();
     await forMonth("2026-01");
     await forMonth("2026-01");
-    await forMonth("2026-02");
-    expect((await forMonth("2026-01")).SGD).toBe(5.3);
-    expect(rates.requests.map((r) => `${r.path}?${r.params}`)).toEqual([
-      "/api/exchange-rate?date=2026-01-01",
-      "/api/exchange-rate?date=2026-02-01",
-    ]);
+    expect((await forMonth("2026-01")).SGD).toBe(5.05);
+    expect((await forMonth("2026-03")).SGD).toBe(5.656);
+    expect(asked).toEqual(["2025-12-31", "2026-02-28"]);
   });
 
-  it("answers every month from an override without asking", async () => {
-    const forMonth = monthlyRates(rates.url, { SGD: 9 });
-    expect(await forMonth("2026-01")).toEqual({ SGD: 9 });
-    expect(rates.requests).toHaveLength(0);
-  });
-
-  it("falls back to its defaults when the endpoint fails, and merges what it does return", async () => {
-    expect(await fetchExchangeRates(rates.url, "2026-05")).toEqual({ USD: 6.79, SGD: 5.35, JPY: 0.0425 });
-    answers["2026-06-01"] = { status: 200, body: { rates: { SGD: 5.4 } } };
-    expect(await fetchExchangeRates(rates.url, "2026-06")).toEqual({ USD: 6.79, SGD: 5.4, JPY: 0.0425 });
+  it("has no rates for a month whose rates cannot be had, where it used to make some up", async () => {
+    stubFrankfurter(() => ({ status: 503, body: "" }));
+    expect(await monthlyRates()("2026-01")).toEqual({});
   });
 });

@@ -12,9 +12,6 @@ export const CPF_PR_RULES = "2026-2027-pr-v2";
 export const CPF_RULES = ["2026-2027-v1", CPF_PR_RULES] as const;
 export const GUIDANCE_LIMITS = { lease_start: [1800, 2200], lease_term: [1, 999],
   salary: [0, 1_000_000], age: [16, 100], retirement_age: [16, 100], cpf_limit: [0, 100_000_000], lease_discount_rate: [0, 20] } as const;
-const validDay = (value: unknown): value is string => {
-  try { return isRealDay(value); } catch { return false; }
-};
 
 export type HousingGuidance = {
   version: 1;
@@ -45,14 +42,14 @@ export function newGuidance(asOf: string): HousingGuidance {
 export function parseGuidance(raw: unknown): HousingGuidance {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("guidance must be an object");
   const given = raw as Record<string, unknown>;
-  if (!validDay(given.as_of)) throw new Error("Invalid assessment date");
+  if (!isRealDay(given.as_of)) throw new Error("Invalid assessment date");
   const out = newGuidance(given.as_of);
   if ((given.version !== undefined && given.version !== 1) || (given.cpf_rules !== undefined && !CPF_RULES.some(v => v === given.cpf_rules))) throw new Error("Unsupported housing rule version");
   // Unversioned older JSON also retains its full-rate assumption.
   out.cpf_rules = (given.cpf_rules ?? (given.pr_since !== undefined || given.cpf_scheme !== undefined ? CPF_PR_RULES : "2026-2027-v1")) as HousingGuidance["cpf_rules"];
   out.cpf_scheme = out.cpf_rules === "2026-2027-v1" ? "full" : "graduated";
   if (given.pr_since !== undefined && given.pr_since !== null) {
-    if (!validDay(given.pr_since) || given.pr_since > out.as_of) throw new Error("PR date must be a real date on or before the assessment date");
+    if (!isRealDay(given.pr_since) || given.pr_since > out.as_of) throw new Error("PR date must be a real date on or before the assessment date");
     out.pr_since = given.pr_since;
   }
   for (const [key, options] of [["tenure", ["unknown", "freehold", "leasehold"]], ["cpf_mode", ["manual", "salary", "none"]], ["cpf_scheme", ["graduated", "full"]]] as const) {
@@ -111,7 +108,7 @@ export function estimatedOa(salary: number, age: number, year = 2026, prYear: 1 
 /** Anniversary-month wages keep the old rate. The next month changes stage.
  * https://www.cpf.gov.sg/service/article/how-do-i-determine-the-year-of-my-singapore-permanent-resident-status-for-the-purpose-of-cpf-contributions */
 export function prContributionYear(since: string | null, at: string): 0 | 1 | 2 | 3 {
-  if (!validDay(since) || !validDay(at) || at < since) return 0;
+  if (!isRealDay(since) || !isRealDay(at) || at < since) return 0;
   const serial = (day: string) => Number(day.slice(0,4)) * 12 + Number(day.slice(5,7));
   const months = serial(at) - serial(since);
   return months <= 12 ? 1 : months <= 24 ? 2 : 3;

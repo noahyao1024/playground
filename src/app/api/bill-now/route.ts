@@ -30,20 +30,22 @@ export async function POST(req: NextRequest) {
     month = monthInSG();
   }
 
-  const proto = req.headers.get("x-forwarded-proto") ?? "https";
-  const host = req.headers.get("host") ?? "localhost:3000";
-  // No rate override: a run can span months it never billed, and each must be
-  // priced at its own. Passing one figure for all of them is the bug this drops.
-  const ratesFor = monthlyRates(`${proto}://${host}`);
+  // A month still to come has no rate yet, and billing it writes a charge for
+  // every month between.
+  if (month > monthInSG()) {
+    return NextResponse.json({ error: `${month} has not begun yet` }, { status: 400 });
+  }
 
   try {
-    const result = await generateChargesForMonth(supabase, month, ratesFor, subscriberId);
+    // No rate is taken from the request: a run can span months it never billed,
+    // and each is priced at its own.
+    const result = await generateChargesForMonth(supabase, month, monthlyRates(), subscriberId);
     // Then pay what the wallets cover -- this person's, or everyone's -- as
     // the monthly run does.
     const autoSettled = await autoSettle(supabase, subscriberId ? [subscriberId] : undefined);
     // A run that skipped everything would otherwise read as a clean success.
     const note = result.skipped.length
-      ? ` (skipped ${result.skipped.length} with no rate for their currency)`
+      ? ` (skipped ${result.skipped.length} with no exchange rate)`
       : "";
     return NextResponse.json({
       message: `Generated ${result.generated} charge(s)${note}${autoSettledNote(autoSettled)}`,

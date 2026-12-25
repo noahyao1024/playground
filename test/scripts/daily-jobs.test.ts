@@ -129,7 +129,7 @@ describe("judging billing", () => {
   it("fails when a charge was skipped for want of a rate", () => {
     const skipped = [{ subscriber: "Alice", service: "Svc", month: "2026-10", currency: "JPY" }];
     expect(judgeBill({ status: 200, body: { ...billed, skipped } }))
-      .toEqual({ ok: false, text: "2026-10: 2 charge(s) generated, 1 skipped with no rate for their currency" });
+      .toEqual({ ok: false, text: "2026-10: 2 charge(s) generated, 1 skipped with no exchange rate" });
   });
 
   it("says how many were paid from wallets, never how much", () => {

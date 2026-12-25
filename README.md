@@ -4,7 +4,7 @@ Personal tools, deployed on Vercel.
 
 - **Split Bill / 分账** — tracks shared subscription costs among a handful of
   friends. Services are priced in SGD, USD or JPY and converted to CNY at the
-  rate that held in the month being billed. Charges are settled from per-person
+  last rate published before the month being billed. Charges are settled from per-person
   wallets — automatically, oldest first, whenever the wallet holds enough: after
   each monthly run, a new charge, a top-up. A person can pay from someone else's
   wallet instead (`pays_from`), so a household shares one.
@@ -452,6 +452,12 @@ to the target month and fills whatever has no charge yet, each at its own
 historical rate. A missed run costs latency, not data -- and running on the 1st,
 2nd and 3rd keeps that latency to a day: the later two bill nothing when the 1st
 worked. Twice this year a single missed run left a month unbilled for days.
+
+A month is settled at the last rates published before it began, with the markup
+on (`src/lib/settlement-rates.ts`), asked of the source itself. When they cannot
+be had its foreign charges are not written: the run says how many it skipped, the
+workflow fails, and the next run writes them. No constant stands in. One did from
+October to December 2026, unnoticed, and charged SGD up to 2.6% too much.
 
 ## Database
 

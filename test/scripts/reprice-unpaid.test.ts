@@ -27,9 +27,9 @@ beforeEach(async () => {
     { ...unpaid("c-deleted", "2026-02", "SGD", 10, 1, 10), deleted_at: "2026-02-10T00:00:00Z" },
   );
   const rates: Record<string, Row> = {
-    "2026-01-01": { rates: { USD: 7.2, SGD: 5.3, JPY: 0.0461234 }, source: "historical", markup: 1.01 },
-    "2026-02-01": { rates: { USD: 7.1, SGD: 5.25, JPY: 0.0459876 }, source: "historical", markup: 1.01 },
-    "2026-03-01": { rates: { USD: 6.72, SGD: 5.3, JPY: 0.0425 }, source: "last-resort", markup: 1.01 },
+    "2025-12-31": { rates: { USD: 7.2, SGD: 5.3, JPY: 0.0461234 }, source: "historical", markup: 1.01 },
+    "2026-01-31": { rates: { USD: 7.1, SGD: 5.25, JPY: 0.0459876 }, source: "historical", markup: 1.01 },
+    "2026-02-28": { rates: { USD: 6.72, SGD: 5.3, JPY: 0.0425 }, source: "last-recorded", markup: 1.01 },
   };
   db = await startPostgrest({ charges }, {
     other: (req) => req.path === "/api/exchange-rate"

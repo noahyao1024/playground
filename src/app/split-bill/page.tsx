@@ -660,7 +660,9 @@ export default function SubscriptionPage() {
       }
       const result = await res.json();
       const who = subscriberId ? data!.subscribers.find((p) => p.id === subscriberId)?.name ?? "" : "";
-      toastWithAutoSettled(result.generated > 0
+      const skipped = result.skipped?.length ?? 0;
+      if (skipped) toast.error(`${skipped} charge(s) not generated: no exchange rate could be had for them. Bill again later.`);
+      if (result.generated > 0 || !skipped) toastWithAutoSettled(result.generated > 0
         ? `Generated ${result.generated} charge(s) for ${billMonth}${who ? ` \u2014 ${who}` : ""}`
         : `No new charges for ${billMonth}${who ? ` \u2014 ${who}` : ""}`, result.auto_settled, subscriberId ? undefined : "the wallets");
       await reload();

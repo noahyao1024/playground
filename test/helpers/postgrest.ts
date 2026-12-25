@@ -18,7 +18,7 @@ type Reply = { status: number; body?: unknown; headers?: Record<string, string> 
 export type Options = {
   /** Handlers for /rest/v1/rpc/<name>. */
   rpc?: Record<string, (args: Row) => Reply>;
-  /** Anything outside /rest/v1 -- the app's own /api/exchange-rate, say. */
+  /** Anything outside /rest/v1: the app's own addresses. */
   other?: (req: Request) => Reply | undefined;
   /** Runs before the table logic; return a reply to answer instead of it. */
   intercept?: (req: Request) => Reply | undefined;
