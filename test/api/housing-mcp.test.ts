@@ -6,7 +6,7 @@ import { sha256Hex } from "@/lib/finance-server";
 import { SNAPSHOT_VERSION } from "@/lib/housing-data";
 import { analyseHousing } from "@/lib/housing-analysis";
 import { chartSvg } from "@/lib/housing-chart-svg";
-import { housingInputs, housingMarket, housingProject } from "../helpers/housing-fixtures";
+import { busyProject, fullSizeMarket, housingInputs, housingMarket, housingProject } from "../helpers/housing-fixtures";
 import { startPostgrest, type StandIn } from "../helpers/postgrest";
 
 vi.mock("@/lib/auth",()=>({auth:async()=>null}));
@@ -50,6 +50,8 @@ describe("native read-only housing MCP",()=>{
     expect(JSON.stringify(tools)).not.toContain("$ref");
     for(const tool of tools) expect(tool.annotations).toMatchObject({readOnlyHint:true,destructiveHint:false,idempotentHint:true});
     expect(tools.find(t=>t.name==="analyse_housing")?.inputSchema.properties).toHaveProperty("inputs");
+    // Some model APIs refuse a whole request over one of these beside a tool's properties.
+    for(const tool of tools) for(const word of ["not","oneOf","anyOf","allOf","enum"]) expect(tool.inputSchema,`${tool.name}: ${word}`).not.toHaveProperty(word);
     expect(db.requests.every(r=>r.table==="finance_api_tokens")).toBe(true);
   });
   it("returns complete saved data and exactly the page's read-only analysis, including chart rows and checks",async()=>{
@@ -69,6 +71,62 @@ describe("native read-only housing MCP",()=>{
     expect(db.tables.housing_scenarios).toEqual(before);
     expect(db.requests.every(r=>r.method==="GET")).toBe(true);
   });
+  it("fits a summary in what a client shows its model, at any horizon and on a market of the live size, and loses no answer by it",async()=>{
+    const {sales,rents}=busyProject();
+    db.tables.housing_snapshot[0].market=fullSizeMarket();
+    db.tables.housing_project_sales=sales.map((s,k)=>({id:`s${k}`,project:"EXAMPLE CONDO",...s}));
+    db.tables.housing_project_rents=rents.map((r,k)=>({id:`r${k}`,project:"EXAMPLE CONDO",...r}));
+    const c=await connect();
+    const ask=async(name:string,args:Record<string,unknown>)=>{
+      const result=await c.callTool({name,arguments:args});
+      expect(result.isError).toBeUndefined();
+      const text=(result.content as Array<{text:string}>)[0].text;
+      return {length:text.length,body:JSON.parse(text)};
+    };
+    type Analysis=ReturnType<typeof analyseHousing>;
+    for(const years of [10,30]) {
+      const full=await ask("analyse_housing",{scenario_id:ID,years}), brief=await ask("analyse_housing",{scenario_id:ID,years,detail:"summary"});
+      const whole=full.body as Analysis, cut=brief.body as Analysis;
+      // Claude Code puts an answer past 50,000 characters in a file instead of showing it.
+      expect(full.length).toBeGreaterThan(100_000);
+      expect(brief.length).toBeLessThan(30_000);
+      expect(cut.comparison!.summary).toEqual(whole.comparison!.summary);
+      expect(cut.comparison!.checks).toEqual(whole.comparison!.checks);
+      expect(cut.comparison!.effective_inputs).toEqual(whole.comparison!.effective_inputs);
+      expect(cut.comparison!.projection.years).toEqual([whole.comparison!.projection.years.at(-1)]);
+      expect(cut.comparison!.projection.monthly).toEqual([whole.comparison!.projection.monthly.at(-1)]);
+      expect(cut.comparison!.breakdown).toEqual([whole.comparison!.breakdown.at(-1)]);
+      expect(cut.comparison!.simulation!.years).toEqual([whole.comparison!.simulation!.years.at(-1)]);
+      expect(cut.projects[0].by_band).toEqual(whole.projects[0].by_band);
+      expect(cut.charts.map(chart=>chart.id)).toEqual(whole.charts.map(chart=>chart.id));
+    }
+    const full=await ask("get_housing_data",{}), brief=await ask("get_housing_data",{detail:"summary"});
+    expect(full.length).toBeGreaterThan(100_000);
+    expect(brief.length).toBeLessThan(5_000);
+    expect(brief.body.scenarios).toEqual(full.body.scenarios);
+    expect(brief.body.projects.map((p:{name:string;read_at:string})=>[p.name,p.read_at])).toEqual([["EXAMPLE CONDO","2026-02-02T00:00:00Z"]]);
+  });
+  it("names every list a summary cut, so that an empty one is not taken for no data",async()=>{
+    const c=await connect();
+    type Row=Record<string,unknown>;
+    const ask=async(name:string,args:Row)=>(await c.callTool({name,arguments:args})).structuredContent as Row;
+    /** Every list in an answer, by path, with its length; those inside a list by the first row that has it. */
+    function lists(node:unknown,path="",found:Map<string,number>=new Map()): Map<string,number> {
+      if(Array.isArray(node)) { found.set(path,Math.max(found.get(path) ?? 0,node.length)); node.forEach(child=>lists(child,`${path}[]`,found)); }
+      else if(node && typeof node === "object") for(const [key,child] of Object.entries(node)) lists(child,path ? `${path}.${key}` : key,found);
+      return found;
+    }
+    for(const [name,args] of [["get_housing_data",{}],["analyse_housing",{}],["analyse_housing",{scenario_id:ID,years:3}],["analyse_housing",{scenario_id:ID,years:3,simulation:false}]] as Array<[string,Row]>) {
+      const full=await ask(name,args), brief=await ask(name,{...args,detail:"summary"});
+      expect(full).not.toHaveProperty("omitted");
+      const {omitted,...rest}=brief as {omitted:{last_year_only:string[];left_out:string[]}};
+      const cut=lists(rest), whole=lists(full);
+      const shorter=[...whole].filter(([path,length])=>cut.has(path) && cut.get(path)!<length).map(([path])=>path);
+      expect([...omitted.last_year_only,...omitted.left_out].sort(),`${name} ${JSON.stringify(args)}`).toEqual(shorter.sort());
+      for(const path of omitted.last_year_only) expect(cut.get(path),path).toBe(1);
+      for(const path of omitted.left_out) expect(cut.get(path),path).toBe(0);
+    }
+  });
   it("returns the same SVG as the shared chart renderer, as an embedded private resource",async()=>{
     const c=await connect();
     const result=await c.callTool({name:"get_housing_chart",arguments:{scenario_id:ID,years:1,chart:"wealth"}});
@@ -87,6 +145,10 @@ describe("native read-only housing MCP",()=>{
     expect(invalid.isError).toBe(true);expect(JSON.stringify(invalid)).toContain("not both");
     expect((await c.callTool({name:"delete_scenario",arguments:{id:ID}})).isError).toBe(true);
     expect((await c.callTool({name:"get_housing_data",arguments:{token:TOKEN}})).isError).toBe(true);
+    for(const name of ["get_housing_data","analyse_housing"]) {
+      const wrong=await c.callTool({name,arguments:{detail:"brief"}});
+      expect(wrong.isError).toBe(true);expect(JSON.stringify(wrong)).toContain("full or summary");
+    }
     expect(db.requests.every(r=>r.method==="GET")).toBe(true);
   });
   it("checks authentication before parsing or business reads, and revocation immediately closes tool calls",async()=>{

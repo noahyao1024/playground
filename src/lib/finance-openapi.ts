@@ -161,7 +161,7 @@ export function financeOpenApi(origin: string) {
           },
           responses: {
             200: ok("createAccount, updateAccount and the loan and RSU actions: the account, with its rate changes, prepayments, RSU grants and sales and stock positions as they now stand. recordBalances: the balances written and the day their rates are from. The stock position actions: the account, and what valuing it did; revalueStocks: every account holding stocks, and the same (StockValuation). deleteAccount and deleteBalance: `{ok: true}`.", {
-              oneOf: [ref("Account"), ref("Recorded"), ref("StockValuation"), { type: "object", properties: { ok: { const: true } } }],
+              oneOf: [ref("Account"), ref("Recorded"), ref("StockValuation"), { type: "object", required: ["ok"], properties: { ok: { const: true } } }],
             }),
             400: error("The request does not make sense: the message says what"),
             401: error("Not the owner"),
@@ -428,6 +428,7 @@ export function financeOpenApi(origin: string) {
         StockPositionInput: { type: "object", required: ["symbol", "quantity", "cost"], properties: stockInput },
         StockValuation: {
           type: "object",
+          required: ["balances", "recorded", "priced", "failures", "skipped"],
           properties: {
             account: { ...ref("Account"), description: "The stock position actions: the account, as it now stands." },
             accounts: { type: "array", items: ref("Account"), description: "revalueStocks: every account holding stocks." },

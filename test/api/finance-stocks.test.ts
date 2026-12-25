@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
+import { financeOpenApi } from "@/lib/finance-openapi";
 import { startPostgrest, type Options, type Row, type StandIn } from "../helpers/postgrest";
 
 const session = vi.hoisted(() => ({ current: null as { user: { email: string } } | null }));
@@ -315,6 +316,36 @@ describe("before the migration", () => {
     const { status, body } = await post({ action: "revalueStocks" });
     expect(status).toBe(200);
     expect(body).toMatchObject({ recorded: [], priced: 0, balances: [] });
+  });
+});
+
+describe("what the API's description says of these answers", () => {
+  type Shape = { required?: string[]; properties: Record<string, { const?: unknown }> };
+  const spec = financeOpenApi("https://example.com") as unknown as {
+    paths: Record<string, { post: { responses: Record<string, { content: Record<string, { schema: { oneOf: Array<Shape | { $ref: string }> } }> }> } }>;
+    components: { schemas: Record<string, Shape> };
+  };
+  const shapes = spec.paths["/api/finance"].post.responses[200].content["application/json"].schema.oneOf
+    .map((s) => "$ref" in s ? spec.components.schemas[s.$ref.split("/").at(-1)!] : s);
+
+  it("is one shape for each, which asks for enough to be told from the others", async () => {
+    for (const shape of shapes) expect(shape.required?.length).toBeGreaterThan(0);
+    // oneOf is exactly one: a client that checks an answer refuses one fitting two.
+    const fitting = (body: Row) => shapes.filter((s) => (s.required ?? []).every((key) => key in body)
+      && Object.entries(s.properties).every(([key, p]) => !("const" in p) || !(key in body) || body[key] === p.const)).length;
+    const answers: Record<string, Row> = {};
+    const act = async (payload: Row) => {
+      const { status, body } = await post(payload);
+      expect(status, JSON.stringify(body)).toBe(200);
+      answers[payload.action as string] = body;
+    };
+    await act({ action: "importStockPositions", account_id: BROKER, positions: held });
+    await act({ action: "revalueStocks" });
+    await act({ action: "deleteStockPosition", id: positions()[0].id });
+    await act({ action: "updateAccount", id: BROKER, updates: { name: "Broker two" } });
+    await act({ action: "recordBalances", as_of: DAY, entries: [{ account_id: BROKER, amount: 1 }] });
+    await act({ action: "deleteBalance", id: balances()[0].id });
+    for (const [action, body] of Object.entries(answers)) expect(fitting(body), action).toBe(1);
   });
 });
 

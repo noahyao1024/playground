@@ -157,6 +157,30 @@ describe("housing analysis API",()=>{
     expect(db.requests.every(r=>r.method === "GET")).toBe(true);
   });
 
+  it("offers a summary over HTTP too, whose chart links draw the whole chart",async()=>{
+    for (const query of [`?scenario_id=${ID}&years=15&detail=summary`,"?detail=summary"]) {
+      const body=await (await get(query)).json();
+      expect(body.omitted.left_out).toContain("charts[].rows");
+      expect(body.charts.length).toBeGreaterThan(0);
+      for (const chart of body.charts) {
+        expect(chart.rows).toEqual([]);
+        expect(new URL(chart.svg_url).searchParams.has("detail")).toBe(false);
+        expect((await CHART.GET(new NextRequest(chart.svg_url))).status).toBe(200);
+      }
+    }
+    const inputs={...housingInputs(),years:15};
+    // The body of a what-if serves both endpoints, and draws the same chart either way.
+    expect((await (await ANALYSIS.POST(req(undefined,{inputs,simulation:false,detail:"summary"}))).json()).comparison.breakdown).toHaveLength(1);
+    const drawn=async(detail: string)=>(await CHART.POST(req("/api/housing/chart?chart=wealth",{inputs,simulation:false,detail}))).text();
+    expect(await drawn("summary")).toBe(await drawn("full"));
+    const raw=await (await RAW.GET(req("/api/housing?detail=summary"))).json();
+    expect(raw).toMatchObject({market:{series:[],refreshed_at:housingMarket().refreshed_at},projects:[{name:"EXAMPLE CONDO",sales:[],rents:[]}]});
+    expect(raw.scenarios[0].id).toBe(ID);
+    db.requests.length=0;
+    expect((await RAW.GET(req("/api/housing?detail=brief"))).status).toBe(400);
+    expect(db.requests).toHaveLength(0);
+  });
+
   it("keeps a 91-year central projection but refuses a fabricated simulation chart",async()=>{
     const body=await (await get(`?scenario_id=${ID}&years=91`)).json();
     expect(body.comparison.projection.years).toHaveLength(92);
@@ -170,7 +194,7 @@ describe("housing analysis API",()=>{
     expect(missing.comparison.projection.years).toHaveLength(16);
   });
 
-  it.each(["?years=15","?scenario_id=no-id","?scenario_id=00000000-0000-0000-0000-00000000dead","?project=NOT%20FOLLOWED","?scenario_id="+ID+"&years=100","?scenario_id="+ID+"&years=1.5","?simulation=no","?stress=unknown","?paths=100000"])("validates options: %s",async query=>{
+  it.each(["?years=15","?scenario_id=no-id","?scenario_id=00000000-0000-0000-0000-00000000dead","?project=NOT%20FOLLOWED","?scenario_id="+ID+"&years=100","?scenario_id="+ID+"&years=1.5","?simulation=no","?detail=brief","?stress=unknown","?paths=100000"])("validates options: %s",async query=>{
     const response=await get(query);
     expect(response.status).toBe(query.includes("dead") || query.includes("NOT%20FOLLOWED") ? 404 : 400);
   });

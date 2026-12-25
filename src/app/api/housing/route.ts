@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { financeDatabase, financeJson as json, financeAccessResponse, isUuid, reason } from "@/lib/finance-server";
 import { InputError, comparisonReady, parseInputs, readInputs, type ScenarioInputs } from "@/lib/housing";
 import { marketOf, refreshMarket } from "@/lib/housing-data";
+import { NOT_A_DETAIL, dataSummary, isDetail } from "@/lib/housing-detail";
 import { MAX_PROJECTS, projectName } from "@/lib/housing-projects";
 import { readProjects, refreshProjects } from "@/lib/ura";
 
@@ -36,13 +37,16 @@ async function readScenarios(db: SupabaseClient): Promise<Scenario[]> {
 export async function GET(req: NextRequest) {
   const denied = await financeAccessResponse(req, "housing");
   if (denied) return denied;
+  const detail = req.nextUrl.searchParams.get("detail") ?? "full";
+  if (!isDetail(detail)) return json({ error: NOT_A_DETAIL }, 400);
   const db = financeDatabase();
   if (!db) return json({ error: "Supabase not configured" }, 500);
   try {
     // The market as kept whole after the daily job: one query, not fifteen pages.
     const [market, scenarios, projects] = await Promise.all([marketOf(db), readScenarios(db), readProjects(db)]);
     // Whether URA's key is set -- never the key.
-    return json({ market, scenarios, projects, ura: Boolean(process.env.URA_ACCESS_KEY) });
+    const data = { market, scenarios, projects, ura: Boolean(process.env.URA_ACCESS_KEY) };
+    return json(detail === "summary" ? dataSummary(data) : data);
   } catch (err) {
     return json({ error: reason(err) }, 500);
   }
