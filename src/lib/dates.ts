@@ -37,7 +37,8 @@ export function addMonths(day: string, months: number): string {
   const total = y * 12 + (m - 1) + months;
   const year = Math.floor(total / 12);
   const month = total - year * 12 + 1;
-  const date = Math.min(d, daysIn(year, month));
+  // Every month has 28 days: only a later day needs its month's length.
+  const date = d <= 28 ? d : Math.min(d, daysIn(year, month));
   return `${year}-${String(month).padStart(2, "0")}-${String(date).padStart(2, "0")}`;
 }
 

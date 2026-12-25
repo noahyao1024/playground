@@ -1,6 +1,6 @@
 import { CPF_PR_RULES, cpfHousingLimit, leaseFactor, parseGuidance, remainingLease, salaryOa, type HousingGuidance } from "@/lib/housing-guidance";
 import { addMonths } from "@/lib/dates";
-import { loanSchedule, type LoanRateChangeTerms } from "@/lib/finance";
+import { loanPeriods, type LoanRateChangeTerms } from "@/lib/finance";
 import { bankFinancing, parseFinancing, type HousingFinancing } from "./housing-financing";
 import { CpfHousingLedger, CpfOaLedger } from "./housing-cpf";
 import { parseProperty, type HousingProperty } from "./housing-property";
@@ -641,12 +641,13 @@ const LOAN_START = "2026-01-01";
 
 /** A bank loan's rate after its lock-in: SORA over the three months to each
  *  reset, plus the spread -- as the rate changes loanSchedule takes, each
- *  setting a new instalment that clears the loan over the months left. */
-export function bankRateChanges(i: ScenarioInputs, sora: number[], loanMonths: number): LoanRateChangeTerms[] {
+ *  setting a new instalment that clears the loan over the months left. Those in the
+ *  first `months` of it. */
+export function bankRateChanges(i: ScenarioInputs, sora: number[], months: number): LoanRateChangeTerms[] {
   if (i.loan_type !== "bank") return [];
   const changes: LoanRateChangeTerms[] = [];
   let rate = i.loan_rate;
-  for (let k = i.lock_years * 12 + 1; k <= loanMonths; k += 3) {
+  for (let k = i.lock_years * 12 + 1; k <= months; k += 3) {
     const next = Math.round(Math.max(0, (sora[Math.min(k, sora.length - 1)] ?? 0) + i.spread) * 10_000) / 10_000;
     if (next !== rate) changes.push({ effective_date: addMonths(LOAN_START, k - 1), rate: next, payment: null });
     rate = next;
@@ -693,11 +694,12 @@ export function rentOrBuy(inputs: ScenarioInputs, economy?: Economy): Projection
 
   const months = i.years * 12;
   const loanMonths = i.loan_years * 12;
+  const lease = Array.from({ length: months + 1 }, (_, m) => leaseFactor(i.guidance, m));
   const schedule = loan > 0
-    ? loanSchedule({
+    ? loanPeriods({
       principal: loan, rate: i.loan_rate, start: LOAN_START, months: loanMonths, method: "annuity",
-      rateChanges: bankRateChanges(i, e.sora, loanMonths),
-    }).periods
+      rateChanges: bankRateChanges(i, e.sora, Math.min(loanMonths, months)),
+    }, months)
     : [];
 
   const buyerOa = new CpfOaLedger(cpfBuy), renterOa = new CpfOaLedger(i.cpf_balance);
@@ -714,7 +716,7 @@ export function rentOrBuy(inputs: ScenarioInputs, economy?: Economy): Projection
   cumulative.rent_invested = fromCash;
 
   const yearEnd = (year: number, ownMonthly: number, rentMonthly: number) => {
-    const value = i.price * e.price[year * 12] * leaseFactor(i.guidance, year * 12);
+    const value = i.price * e.price[year * 12] * lease[year * 12];
     const saleCosts = value * (i.sell_costs / 100) + sellerStampDuty(value, year);
     const rateThen = year === 0 ? schedule[0]?.rate : balance > 0 ? schedule[year * 12 - 1]?.rate : undefined;
     cumulative.buy_cpf_interest = buyerOa.total - i.cpf_balance - cumulative.cpf_contributions + cumulative.buy_cpf_paid;
@@ -745,7 +747,7 @@ export function rentOrBuy(inputs: ScenarioInputs, economy?: Economy): Projection
   // Owning taken apart. The one-off costs are spread over every month looked
   // at, selling's at the end included; the money in the home is what was paid
   // on buying and the principal since, kept apart by where it came from.
-  const valueAt = (month: number) => i.price * e.price[month] * leaseFactor(i.guidance, month);
+  const valueAt = (month: number) => i.price * e.price[month] * lease[month];
   const endValue = valueAt(months);
   const oneOff = (bsd + absd + i.buy_costs + i.renovation + endValue * (i.sell_costs / 100) + sellerStampDuty(endValue, i.years)) / months;
   let inHomeCash = fromCash, inHomeCpf = fromCpf;
@@ -761,7 +763,7 @@ export function rentOrBuy(inputs: ScenarioInputs, economy?: Economy): Projection
     // The lease, the annual value and the running costs are set for the year
     // at its start, at the market then.
     const renewal = year * 12;
-    const expired = leaseFactor(i.guidance, m - 1) === 0;
+    const expired = lease[m - 1] === 0;
     const tax = expired ? 0 : ownerOccupierTax(i.annual_value * e.rent[renewal]) / 12;
     const rent = i.rent * e.rent[renewal];
     const running = expired ? 0 : (i.maintenance + i.upkeep / 12) * e.costs[renewal];

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  addMonths, decimalPlaces, changeBetween, displayName, draftFor, historyOf, isCategory, isLongTerm, lastBalances, latestOn,
-  days360, loanSchedule, loanStatus, loanTermsOf, positionOn, sortAccounts, summarize, valueOf, weightOf, withAccount, withBalances,
+  LOAN_DAY_COUNTS, LOAN_METHODS, addMonths, decimalPlaces, changeBetween, displayName, draftFor, historyOf, isCategory, isLongTerm, lastBalances, latestOn,
+  days360, loanPeriods, loanSchedule, loanStatus, loanTermsOf, positionOn, sortAccounts, summarize, valueOf, weightOf, withAccount, withBalances,
   type FinanceAccount, type FinanceBalance, type Lens, type LoanPeriod, type LoanTerms, type Position,
 } from "@/lib/finance";
 
@@ -345,6 +345,29 @@ describe("loans", () => {
     expect(addMonths("2026-01-31", 1)).toBe("2026-02-28");
     expect(addMonths("2023-11-30", 3)).toBe("2024-02-29");
     expect(addMonths("2026-12-15", 1)).toBe("2027-01-15");
+  });
+
+  it("moves any day of a month by whole months, as the calendar has them", () => {
+    for (let day = 1; day <= 31; day++) for (let months = -26; months <= 48; months++) {
+      // The 1st, moved; then the day, or that month's last.
+      const first = new Date(Date.UTC(2026, months, 1)), last = new Date(Date.UTC(2026, months + 1, 0)).getUTCDate();
+      const expected = `${first.toISOString().slice(0, 8)}${String(Math.min(day, last)).padStart(2, "0")}`;
+      expect(addMonths(`2026-01-${String(day).padStart(2, "0")}`, months), `${day} by ${months}`).toBe(expected);
+    }
+  });
+
+  it("gives a comparison the first repayments exactly as the whole schedule has them", () => {
+    const terms: LoanTerms = {
+      principal: 756_321.55, rate: 2.85, start: "2024-08-31", months: 300, method: "annuity",
+      rateChanges: [{ effective_date: "2026-08-31", rate: 1.9, payment: null }, { effective_date: "2036-02-29", rate: 4.1, payment: null }],
+      prepayments: [{ paid_on: "2027-03-09", amount: 50_000, mode: "reduce", payment: null }, { paid_on: "2031-10-02", amount: 20_000, mode: "shorten", payment: null }],
+    };
+    for (const method of LOAN_METHODS) for (const dayCount of LOAN_DAY_COUNTS) for (const payment of method === "annuity" ? [null, 3_600] : [null]) {
+      const loan = { ...terms, method, dayCount, payment, maturity: "2049-08-15" };
+      const { periods } = loanSchedule(loan);
+      expect(periods.length).toBeGreaterThan(200);
+      for (const upTo of [1, 24, 120, periods.length, 400]) expect(loanPeriods(loan, upTo), `${method} ${dayCount} ${upTo}`).toEqual(periods.slice(0, upTo));
+    }
   });
 
   /** The closed form loanStatus worked out before it kept a schedule in cents,

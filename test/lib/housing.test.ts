@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { loanSchedule } from "@/lib/finance";
 import {
   DEFAULT_INPUTS, InputError, MAINTENANCE, additionalBuyerStampDuty, buyerStampDuty, changeOver, clampInputs, grossYield, hdbTowns, homeFiguresTo, inputsFromMarket, latestPoint,
@@ -298,6 +298,15 @@ describe("rentOrBuy", () => {
     // No loan: a month of owning is the year's tax, and the running costs grown with prices twice.
     expect(p.years[3].own_monthly).toBeCloseTo(ownerOccupierTax(48_000 * 1.1 ** 2) / 12 + (base.upkeep / 12 + base.maintenance) * 1.025 ** 2, 2);
     expect(p.instalment).toBe(0);
+  });
+});
+
+describe("what a comparison is worked out from, five hundred futures over", () => {
+  it("looks no month up in a calendar", () => {
+    const calendar = vi.spyOn(Date, "UTC");
+    rentOrBuy({ ...DEFAULT_INPUTS, years: 20, loan_years: 25, loan_type: "bank" });
+    expect(calendar).not.toHaveBeenCalled();
+    calendar.mockRestore();
   });
 });
 
