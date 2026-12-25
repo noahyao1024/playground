@@ -80,7 +80,7 @@ service-role key has ever been committed. Keep it that way: never paste a key, t
 connection string into a tracked file, a commit message, or a PR description. Workflow logs
 are public too, so print the *shape* of a secret when diagnosing one, never the value.
 
-`vercel.json` is tracked and holds only a cron schedule. Don't put secrets there.
+`vercel.json` is tracked and holds only a cron schedule and a region. Don't put secrets there.
 
 ## Layout
 
@@ -111,6 +111,10 @@ are public too, so print the *shape* of a secret when diagnosing one, never the 
   These are the backstop for GitHub, which stops scheduling in a public repository after 60
   days without a commit: bills still go out and the database stays awake. Never schedule
   `/api/cron/daily` here too — two callers would mean two mails.
+  It also runs the functions in `hnd1`, Tokyo, where Supabase keeps the database
+  (`ap-northeast-1`). By default they ran in Washington, and every round of queries crossed the
+  Pacific and back: 0.7 s, where an answer that asks the database nothing took 0.05 s. The Hobby
+  plan allows one region. If the database moves, this moves with it.
 - `.github/dependabot.yml` — grouped weekly updates, split into production and development,
   with majors excluded. Not because majors are unwelcome, but because they want someone able
   to look at the result; a green preview build does not catch a renamed icon. Note that a
