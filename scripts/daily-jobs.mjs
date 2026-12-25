@@ -131,7 +131,7 @@ export function judgeBill(answer) {
   const text = `${body.month}: ${body.generated} charge(s) generated${settled}`;
   if (skipped) return { ok: false, text: `${text}, ${skipped} skipped with no exchange rate` };
   // Billed, but what the wallets cover was left unpaid; the owner should hear.
-  if (typeof auto?.error === "string") return { ok: false, text: `${text}; settling from wallets failed: ${auto.error}` };
+  if (typeof auto?.error === "string") return { ok: false, text: `${text}; settling from wallets failed: ${quote(auto.error)}` };
   return { ok: true, text };
 }
 
@@ -172,7 +172,7 @@ export function judgeHousing(answer) {
   const failed = Number(body.failed) || 0;
   if (!failed) return { ok: true, text };
   const first = Array.isArray(body.failures) && body.failures[0];
-  const why = first ? ` -- ${quote(`${first.dataset}: ${first.reason}`)}` : "";
+  const why = first ? ` -- ${quote(`${first.name ?? first.dataset}: ${first.reason}`)}` : "";
   return { ok: false, text: `${text}; ${failed} could not be read${why}` };
 }
 

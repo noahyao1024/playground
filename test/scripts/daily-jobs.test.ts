@@ -149,6 +149,9 @@ describe("judging billing", () => {
     const body = { ...billed, auto_settled: { error: "function auto_settle does not exist" } };
     expect(judgeBill({ status: 200, body }))
       .toEqual({ ok: false, text: "2026-10: 2 charge(s) generated; settling from wallets failed: function auto_settle does not exist" });
+    // The log is public, and a line of its own could be a command to the runner.
+    const loud = { ...billed, auto_settled: { error: "no wallet for ann@example.com\n::stop-commands::x" } };
+    expect(judgeBill({ status: 200, body: loud }).text).toMatch(/settling from wallets failed: no wallet for <address> ::stop-commands::x$/);
   });
 
   it("fails on a refusal, an error, or an answer without a count", () => {
@@ -183,11 +186,13 @@ describe("judging the housing data", () => {
   });
 
   it("fails a dataset that could not be read, saying which and why on one line", () => {
-    const body = { ...housed, refreshed: 0, points: 0, failed: 1, failures: [{ dataset: "d_14f63e595975691e7c24a27ae4c07c79", reason: "HTTP 404\n::stop-commands::x" }] };
+    const body = { ...housed, refreshed: 0, points: 0, failed: 1, failures: [{ dataset: "d_14f63e595975691e7c24a27ae4c07c79", name: "HDB resale price index", reason: "HTTP 404\n::stop-commands::x" }] };
     expect(judgeHousing({ status: 200, body })).toEqual({
       ok: false,
-      text: "6 dataset(s) checked, 0 read again (0 figure(s)); 1 could not be read -- d_14f63e595975691e7c24a27ae4c07c79: HTTP 404 ::stop-commands::x",
+      text: "6 dataset(s) checked, 0 read again (0 figure(s)); 1 could not be read -- HDB resale price index: HTTP 404 ::stop-commands::x",
     });
+    // The snapshot and the shares' index have no name beside what they are called.
+    expect(judgeHousing({ status: 200, body: { ...body, failures: [{ dataset: "snapshot", reason: "timed out" }] } }).text).toMatch(/ -- snapshot: timed out$/);
   });
 
   it("fails a refusal, data.gov.sg being down, and anything it does not recognise", () => {

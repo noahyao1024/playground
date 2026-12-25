@@ -65,7 +65,7 @@ export async function housingAnalysisResponse(req: NextRequest, format: "json" |
     if (raw.project !== undefined && !selected) throw new Missing("Development not followed");
     const projects=selected ? [selected] : allProjects;
     const draw=raw.simulation !== false && (format === "json" || ["futures","probability","sora"].includes(raw.chart as string));
-    const result=analyseHousing(market,projects,inputs,(raw.stress ?? "none") as Stress,draw,selected);
+    const result=analyseHousing(market,projects,inputs,(raw.stress ?? "none") as Stress,draw,selected,allProjects);
     if (format === "svg") {
       const series=market.series.find(s=>marketChartId(s) === raw.chart);
       const chart=result.charts.find(c=>c.id === raw.chart) ?? (series ? marketChart(series) : null);

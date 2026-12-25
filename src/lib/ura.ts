@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { MISSING_TABLE, fetchAllRows } from "@/lib/paginate";
+import { dayInSG } from "@/lib/dates";
 import { quarterFromNumber, quarterLabel, quarterNumber, quarterOfDay } from "@/lib/housing";
 import {
   projectName, quarterDay, type Project, type ProjectRent, type ProjectSale, type SaleType, type Segment,
@@ -11,9 +12,9 @@ import {
  *  public). A key gets a token a day; the token reads the files. Sales come in
  *  four files by postal district, rental contracts in one file a quarter.
  *
- *  URA's firewall turns away an address that asks for tokens too often, so a
- *  run asks for one, spaces its requests, and reads a development again only a
- *  week after it last did. Only the developments followed are kept.
+ *  URA's firewall turns away an address that asks for tokens too often, so one
+ *  is kept for its day, requests are spaced, and a development is read again only
+ *  a week after it last was. Only the developments followed are kept.
  *
  *  Server-side only. */
 
@@ -49,11 +50,22 @@ export type UraOptions = {
   spacing?: number;
 };
 
-/** URA's Data Service for a key: one token for the client's life, asked for
- *  only when a file is, and every request spaced from the last. */
+/** The token last asked for, by the service asked. Following two developments one
+ *  after the other asked for two within a minute, which is what URA's firewall
+ *  bars an address for. A token is good for its day: this one is used again for
+ *  half of one, and not past midnight in Singapore. One that was not given, or
+ *  was refused, is not asked for anew within a minute either. */
+type Token = { key: string; day: string; at: number; until: number; value: Promise<string> };
+const kept = new WeakMap<typeof fetch, Token>();
+const TOKEN_MS = 12 * 3600 * 1000;
+const APART_MS = 60_000;
+const retire = (t: Token) => { t.until = Math.min(t.until, t.at + APART_MS); };
+
+/** URA's Data Service for a key: one token, asked for only when a file is and
+ *  none is kept, and every request spaced from the last. */
 export function uraClient({ key, fetcher = fetch, spacing = 1_500 }: UraOptions) {
   let last = 0;
-  let token: Promise<string> | null = null;
+  let token: Token | null = null;
 
   async function call(url: string, headers: Record<string, string>): Promise<unknown> {
     const wait = last + spacing - Date.now();
@@ -80,19 +92,37 @@ export function uraClient({ key, fetcher = fetch, spacing = 1_500 }: UraOptions)
     return body.Result;
   }
 
-  const authorized = async () => {
-    token ??= call(`${URA}/insertNewToken/v1`, { AccessKey: key }).then((t) => {
+  /** The token kept, or a new one. */
+  function tokenOfDay(): Token {
+    const at = Date.now(), day = dayInSG(new Date(at)), had = kept.get(fetcher);
+    if (had && had.key === key && had.day === day && at < had.until) return had;
+    const value = call(`${URA}/insertNewToken/v1`, { AccessKey: key }).then((t) => {
       if (typeof t !== "string" || !t) throw new UraError("no token in the answer");
       return t;
     });
-    return { AccessKey: key, Token: await token };
-  };
+    const asked = { key, day, at, until: at + TOKEN_MS, value };
+    kept.set(fetcher, asked);
+    value.catch(() => retire(asked));
+    return asked;
+  }
+
+  async function file(query: string): Promise<unknown> {
+    const used = (token ??= tokenOfDay());
+    const headers = { AccessKey: key, Token: await used.value };
+    try {
+      return await call(`${URA}/invokeUraDS/v1?${query}`, headers);
+    } catch (err) {
+      // What it refused may be the token. An error of its own, or its firewall's, is not.
+      if (err instanceof UraError && /^(refused|HTTP 401)/.test(err.message)) retire(used);
+      throw err;
+    }
+  }
 
   return {
     /** Every sale in a file of postal districts, 1 to 4. */
-    transactions: async (batch: number) => call(`${URA}/invokeUraDS/v1?service=PMI_Resi_Transaction&batch=${batch}`, await authorized()),
+    transactions: (batch: number) => file(`service=PMI_Resi_Transaction&batch=${batch}`),
     /** Every rental contract of a quarter, 2026-Q3. */
-    rentals: async (quarter: string) => call(`${URA}/invokeUraDS/v1?service=PMI_Resi_Rental&refPeriod=${refPeriod(quarter)}`, await authorized()),
+    rentals: (quarter: string) => file(`service=PMI_Resi_Rental&refPeriod=${refPeriod(quarter)}`),
   };
 }
 

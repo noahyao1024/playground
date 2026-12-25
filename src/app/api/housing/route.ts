@@ -58,12 +58,8 @@ export async function POST(req: NextRequest) {
   const db = financeDatabase();
   if (!db) return json({ error: "Supabase not configured" }, 500);
 
-  let body: Record<string, unknown>;
-  try {
-    body = await req.json();
-  } catch {
-    return json({ error: "Expected a JSON body" }, 400);
-  }
+  const body: Record<string, unknown> | null = await req.json().catch(() => null);
+  if (typeof body !== "object" || body === null) return json({ error: "Expected a JSON body" }, 400);
 
   try {
     switch (body.action) {

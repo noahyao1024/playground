@@ -39,7 +39,7 @@ to editors only, who get them from `GET /api/data`.
 
 Writes go through `/api/*` routes, which run server-side with the service-role
 key and gate on `isAllowedEmail(session.user.email)` against the allowlist in
-[`src/lib/auth.ts`](src/lib/auth.ts). The check reads `session.user` and then
+[`src/lib/access.ts`](src/lib/access.ts). The check reads `session.user` and then
 the address — not merely whether a session exists — so a NextAuth config error
 that yields a session object without a user still returns 401.
 

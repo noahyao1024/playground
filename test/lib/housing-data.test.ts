@@ -384,7 +384,7 @@ describe("refreshMarket and readMarket", () => {
     const source = fakeDataGovSg();
     source.broken[PRICES] = 404;
     const r = await refreshMarket(client(), { ...quick, fetcher: source.fetcher, now: NOW });
-    expect(r).toEqual({ checked: 9, refreshed: 8, points: 18, failures: [{ dataset: PRICES, reason: "HTTP 404" }], snapshot: "built" });
+    expect(r).toEqual({ checked: 9, refreshed: 8, points: 18, failures: [{ dataset: PRICES, name: "HDB median resale prices by town and flat type", reason: "HTTP 404" }], snapshot: "built" });
     expect(db.tables.housing_sources.some((s) => s.dataset === PRICES)).toBe(false);
     delete source.broken[PRICES];
     expect(await refreshMarket(client(), { ...quick, fetcher: source.fetcher, now: NOW })).toEqual({ checked: 9, refreshed: 1, points: 3, failures: [], snapshot: "built" });
@@ -492,7 +492,7 @@ describe("refreshMarket and readMarket", () => {
   it("calls an answer with no figures in it a failure, rather than keep a dataset's place empty", async () => {
     const source = fakeDataGovSg({ ...sample(), [RPI]: [{ quarter: "2026-Q2", index: "-" }] });
     const r = await refreshMarket(client(), { ...quick, fetcher: source.fetcher, now: NOW });
-    expect(r.failures).toEqual([{ dataset: RPI, reason: "no figures in it" }]);
+    expect(r.failures).toEqual([{ dataset: RPI, name: "HDB resale price index", reason: "no figures in it" }]);
   });
 
   it("hands the page each series from its first quarter on, a value a quarter, null where none was published", async () => {
