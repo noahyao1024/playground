@@ -75,7 +75,7 @@ describe("housing analysis API",()=>{
     expect(body.comparison.effective_inputs).toEqual(c.resolved);
     expect(body.comparison.projection).toEqual(c.projection);
     expect(body.comparison.effective_inputs.loan_rate).not.toBe(body.comparison.inputs.loan_rate);
-    expect(body.comparison.effective_inputs.annual_value).toBe(housingInputs().rent*12);
+    expect(body.comparison.effective_inputs.annual_value).toBe((housingInputs().rent-housingInputs().maintenance)*12);
     expect(body.comparison.simulation).toEqual(summarize(simulate(c.resolved,c.model)));
     expect(body.comparison.simulation.paths).toBe(PATHS);
     const final=c.projection.years.at(-1)!;

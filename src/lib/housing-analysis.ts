@@ -26,6 +26,7 @@ function checks(comparison: Comparison, project?: Project): AnalysisCheck[] {
   if (g?.cpf_mode === "salary") add("salary_cpf",["cpf_monthly","guidance.salary","guidance.cpf_scheme"],"工资模式用年龄、工资上限、PR 日期及所选缴费制度估算 OA，忽略手填 cpf_monthly；不含奖金。full 表示已批准的全额缴费，请以实际工资单为准。");
   const left=g ? remainingLease(g) : null;
   if (i.sell_costs === 0 && (left === null || i.years < left)) add("selling_costs",["sell_costs"],"比较假设期末出售但出售费用为零；若需要中介、法律及 GST 等费用，应填入实际费率并比较敏感性。");
+  if (i.rent_costs === 0) add("renting_costs",["rent_costs"],"租房只计月租：租约印花税和中介费为零，结果略偏向租房；可填入每年费用。");
   for (const key of ESTIMATED) if (i.auto.includes(key)) add(`auto_${key}`,[key,"auto"],comparison.estimates[key] ? `采用当前市场估计 ${i[key]}%，保存的数值是备用值；若是实际合同或个人假设，请从 auto 移除 ${key}。` : "当前数据无法估计此项，使用保存的备用值。");
   if (project) {
     const lease=leaseOf(project.tenure);

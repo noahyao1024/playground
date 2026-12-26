@@ -253,8 +253,9 @@ function Development({ project: p, ura, onUnfollow, onCompare, onRefresh }: {
         </div>
       )}
       <p className="text-xs text-muted-foreground">
-        Sales are caveats lodged in the last five years, new, sub-sale and resale; rents are contracts stamped in the last four quarters, their floor areas
-        in URA&rsquo;s bands, which sales are put in by their own area. P50 is the middle figure, half above and half below.
+        Sales are caveats lodged in the last five years, new, sub-sale and resale. Rents are contracts stamped in the quarter running and the five before
+        it, their floor areas in URA&rsquo;s bands, which sales are put in by their own area; several homes sold in one deal are left out of the sizes.
+        P50 is the middle figure, half above and half below.
       </p>
     </div>
   );
