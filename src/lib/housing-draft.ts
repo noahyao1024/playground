@@ -21,6 +21,28 @@ export function guidanceOf(inputs: ScenarioInputs): HousingGuidance {
   return inputs.guidance ?? { ...newGuidance(dayInSG(new Date())), annual_value_auto: false, cpf_mode: inputs.cpf_balance + inputs.cpf_monthly > 0 ? "manual" : "none" };
 }
 
+/** What is not known of a home until it is said of that one. */
+const HOME_UNKNOWN = { tenure: "unknown", lease_start: null, cpf_limit: null } as const;
+
+/** A new comparison started from the one open. The buyer, the loan and the costs
+ *  stay, as they are likely to be the next one's too. The home is blank -- its
+ *  price, its rent, its development, its lease, the CPF limit checked for it --
+ *  and the rates go back to the market's estimates, as of today. */
+export function newFrom({ inputs }: Draft): Draft {
+  const { cpf_rules, cpf_scheme, ...g } = guidanceOf(inputs);
+  return {
+    id: null,
+    name: "",
+    inputs: {
+      ...inputs, price: NaN, rent: NaN, property: undefined, auto: [...ESTIMATED],
+      guidance: {
+        ...g, ...HOME_UNKNOWN, as_of: dayInSG(new Date()), annual_value_auto: true, lease_term: 99,
+        cpf_rules: CPF_PR_RULES, cpf_scheme: cpf_rules === CPF_PR_RULES ? cpf_scheme : "graduated",
+      },
+    },
+  };
+}
+
 export type NumberKey = { [K in keyof ScenarioInputs]: ScenarioInputs[K] extends number ? K : never }[keyof ScenarioInputs] & string;
 export const isEstimated = (key: string): key is Estimated => (ESTIMATED as readonly string[]).includes(key);
 
@@ -98,15 +120,15 @@ export function fromMarket(draft: Draft, data: { market: MarketData; projects: P
   const base = project ? linkHousingProject(typed, project) : ofKind(typed, choice.kind === "hdb" ? "hdb" : "private");
   const out = parseInputs({
     ...base,
-    // A development gives no annual value: rent × 12 stands in for it only
-    // where guidance says so, and one typed from IRAS is kept.
+    // A development gives no annual value: one worked out from the rent stands
+    // in for it only where guidance says so, and one typed from IRAS is kept.
     ...filled,
     property,
     // The growth of prices and rents is the market's: left to its estimates.
     auto: choice.kind === "project" ? inputs.auto : [...inputs.auto, "growth", "rent_growth"],
     // A development brings its lease as URA records it; anything else, none until given.
-    ...(base.guidance ? { guidance: { ...base.guidance, confirmed: false,
-      ...(choice.kind === "project" && choice.lease ? choice.lease : { tenure: "unknown", lease_start: null }) } } : {}),
+    ...(base.guidance ? { guidance: { ...base.guidance, ...HOME_UNKNOWN, as_of: dayInSG(new Date()), confirmed: false,
+      ...(choice.kind === "project" ? choice.lease : null) } } : {}),
   });
   for (const key of ["price", "rent"] as const) if (filled[key] === undefined && !Number.isFinite(inputs[key])) out[key] = NaN;
   return { id: null, name: draft.id === null ? draft.name : "", inputs: out };

@@ -1,6 +1,6 @@
 import NextAuth, { type DefaultSession } from "next-auth";
 import Google from "next-auth/providers/google";
-import { withRoles, type Roles } from "@/lib/access";
+import { ownsAddress, withRoles, type Roles } from "@/lib/access";
 
 export { ALLOWED_EMAILS, isAllowedEmail } from "@/lib/access";
 
@@ -22,6 +22,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     signIn: "/auth/signin",
   },
   callbacks: {
+    signIn: ({ profile }) => ownsAddress(profile),
     // The browser is told what the signed-in address may do, never who else may.
     session: ({ session }) => withRoles(session),
   },

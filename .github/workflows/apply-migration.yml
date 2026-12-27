@@ -24,11 +24,16 @@ on:
         type: boolean
         default: false
 
+# It holds the database's password, and needs nothing of the repository but to read it.
+permissions:
+  contents: read
+
 concurrency: apply-migration
 
 jobs:
   run:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
 

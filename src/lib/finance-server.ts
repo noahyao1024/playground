@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { auth } from "@/lib/auth";
 import { isFinanceOwner } from "@/lib/access";
+import { SERVER_AUTH } from "@/lib/billing";
 import { MISSING_TABLE, fetchAllRows, pagesOf } from "@/lib/paginate";
 import type { FinanceAccount, FinanceBalance, LoanPrepayment, LoanRateChange } from "@/lib/finance";
 import type { RsuGrant, RsuSale } from "@/lib/rsu";
@@ -34,7 +35,7 @@ export const isUuid = (value: unknown): value is string => typeof value === "str
 export function financeDatabase(): SupabaseClient | null {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  return url && key ? createClient(url, key, { auth: { persistSession: false } }) : null;
+  return url && key ? createClient(url, key, SERVER_AUTH) : null;
 }
 
 
@@ -198,19 +199,15 @@ export function hasFinanceToken(req: Request): boolean {
  *  that finds one lying around. */
 export const newFinanceToken = () => `pgf_${randomBytes(32).toString("base64url")}`;
 
-/** Whether a request carries a token made on the /finance page. Only hashes are
- *  stored, so the one given is hashed and looked up. A lookup that fails -- the
- *  table not there yet, the database down -- lets nobody in by it. */
-export async function hasStoredFinanceToken(req: Request): Promise<boolean> {
-  return (await storedTokenScope(req)) !== null;
-}
-
 /** During deployment, only a specifically missing scope column permits the
  * legacy lookup. Database failures and unknown scopes always fail closed. */
 export function missingTokenScope(error: { code?: string; message?: string } | null) {
   return !!error && ["42703", "PGRST204"].includes(error.code ?? "") && /\bscope\b/.test(error.message ?? "");
 }
 
+/** What a token made on the /finance page may do, null for none. Only hashes are
+ *  stored, so the one given is hashed and looked up. A lookup that fails -- the
+ *  table not there yet, the database down -- lets nobody in by it. */
 async function storedTokenScope(req: Request): Promise<TokenScope | null> {
   const given = bearerOf(req);
   if (!given || given.length < MIN_TOKEN_LENGTH) return null;
@@ -251,9 +248,4 @@ export async function financeAccessResponse(req: Request, resource: "finance" | 
   if (!scope) return financeJson({ error: "Unauthorized" }, 401);
   if (!permits(scope, resource, write)) return financeJson({ error: "This token does not allow that operation" }, 403);
   return null;
-}
-
-export async function isFinanceRequest(req: Request): Promise<boolean> {
-  const resource = new URL(req.url).pathname.startsWith("/api/housing") ? "housing" : "finance";
-  return (await financeAccessResponse(req, resource, req.method !== "GET")) === null;
 }
