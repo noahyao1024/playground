@@ -100,6 +100,14 @@ describe("POST /api/data", () => {
     expect(db.requests).toHaveLength(0);
   });
 
+  it("answers 400 to a body it cannot read as an object", async () => {
+    for (const body of ["", "{", "null", "7"]) {
+      const res = await POST(new NextRequest("http://localhost/api/data", { method: "POST", body }));
+      expect(res.status, body).toBe(400);
+      expect((await res.json()).error).toBe("Expected a JSON object");
+    }
+  });
+
   it("refuses a table it does not manage", async () => {
     expect((await post({ action: "insert", table: "auth.users", data: {} })).status).toBe(400);
   });

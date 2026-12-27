@@ -38,6 +38,19 @@ describe("other people's actions", () => {
   });
 });
 
+describe("a workflow's bounds", () => {
+  it("are written down: what its token may do, and how long each job may run before it is stopped", () => {
+    // Unsaid, the token gets the repository's default, which may be to write,
+    // and a job that hangs holds its runner for six hours.
+    for (const { file, text } of workflows) {
+      expect(text, file).toMatch(/^permissions:\n  contents: read$/m);
+      const jobs = text.slice(text.indexOf("\njobs:\n")).match(/^  [\w-]+:$/gm) ?? [];
+      expect(jobs, file).not.toEqual([]);
+      expect(text.match(/^    timeout-minutes: \d+$/gm), file).toHaveLength(jobs.length);
+    }
+  });
+});
+
 describe("the Daily jobs run's waits", () => {
   const script = readFileSync("scripts/daily-jobs.mjs", "utf8");
   const routes = [...new Set([...script.matchAll(/\$\{SITE\}\/(api\/cron\/\w+)/g)].map((m) => m[1]))];

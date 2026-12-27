@@ -313,7 +313,7 @@ export type Refresh = {
   refreshed: number;
   /** Figures written. */
   points: number;
-  failures: Array<{ dataset: string; reason: string }>;
+  failures: Array<{ dataset: string; name?: string; reason: string }>;
   /** The market as the page reads it, kept whole: built again, as it was, or
    *  not there to keep -- before its migration is applied. */
   snapshot: "built" | "kept" | "unavailable";
@@ -371,7 +371,7 @@ export async function refreshMarket(db: SupabaseClient, {
       out.refreshed++;
       out.points += figures.length;
     } catch (err) {
-      out.failures.push({ dataset: dataset.id, reason: reasonOf(err) });
+      out.failures.push({ dataset: dataset.id, name: dataset.name, reason: reasonOf(err) });
     }
   }
 

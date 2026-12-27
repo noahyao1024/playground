@@ -26,6 +26,7 @@ function checks(comparison: Comparison, project?: Project): AnalysisCheck[] {
   if (g?.cpf_mode === "salary") add("salary_cpf",["cpf_monthly","guidance.salary","guidance.cpf_scheme"],"工资模式用年龄、工资上限、PR 日期及所选缴费制度估算 OA，忽略手填 cpf_monthly；不含奖金。full 表示已批准的全额缴费，请以实际工资单为准。");
   const left=g ? remainingLease(g) : null;
   if (i.sell_costs === 0 && (left === null || i.years < left)) add("selling_costs",["sell_costs"],"比较假设期末出售但出售费用为零；若需要中介、法律及 GST 等费用，应填入实际费率并比较敏感性。");
+  if (i.rent_costs === 0) add("renting_costs",["rent_costs"],"租房只计月租：租约印花税和中介费为零，结果略偏向租房；可填入每年费用。");
   for (const key of ESTIMATED) if (i.auto.includes(key)) add(`auto_${key}`,[key,"auto"],comparison.estimates[key] ? `采用当前市场估计 ${i[key]}%，保存的数值是备用值；若是实际合同或个人假设，请从 auto 移除 ${key}。` : "当前数据无法估计此项，使用保存的备用值。");
   if (project) {
     const lease=leaseOf(project.tenure);
@@ -56,11 +57,15 @@ export function analyseProjects(projects: Project[]) {
   });
 }
 
-export function analyseHousing(market: MarketData, projects: Project[], inputs: ScenarioInputs | null, stress: Stress = "none", draw = true, selectedProject?: Project) {
+/** `projects` are the developments to work out; `followed` is every one there is,
+ *  in which the comparison's own is found when only another was asked for. */
+export function analyseHousing(market: MarketData, projects: Project[], inputs: ScenarioInputs | null, stress: Stress = "none", draw = true, selectedProject?: Project, followed: Project[] = projects) {
   const c=inputs ? resolveComparison(inputs,market,stress) : null;
   const unavailable=!c ? null : c.resolved.years > SIMULATED_YEARS ? "horizon_exceeds_35_years" : c.model.history.length === 0 ? "insufficient_joint_history" : !draw ? "not_requested" : null;
   const simulation=c && !unavailable ? summarizeFutures(simulate(c.resolved,c.model,{stress})) : null;
   const last=c?.projection.years.at(-1);
+  // Checked against the development it is linked to, or, linked to none, the one asked about.
+  const linked=c?.resolved.property?.project, home=linked ? followed.find(p=>p.name === linked) : selectedProject;
   const firstOa=c ? c.resolved.guidance?.cpf_mode === "none" ? 0 : c.resolved.guidance?.cpf_mode === "salary" ? salaryOa(c.resolved.guidance,0,c.resolved.residency) : c.resolved.cpf_monthly : null;
   const charts: Chart[]=[...(c ? comparisonCharts(c.projection,simulation,c.model.sora,market,stress) : []),...projects.flatMap(projectCharts)];
   // Every market observation remains available via GET /api/housing. Advertise
@@ -75,8 +80,8 @@ export function analyseHousing(market: MarketData, projects: Project[], inputs: 
       financing:c.resolved.loan_type === "bank" && c.resolved.loan_share > 0 ? bankFinancing(c.resolved) : null,
       simulation_method:{kind:"historical_block_bootstrap",block_quarters:8,seed:1,interpretation:"Shares of historical replay scenarios, not calibrated probabilities of future outcomes."},
       history:{from:c.model.history[0]?.quarter ?? null,to:c.model.history.at(-1)?.quarter ?? null,quarters:c.model.history.length},
-      checks:checks(c,selectedProject ?? projects.find(p=>p.name === c.resolved.property?.project)),calculation_rules:CALCULATION_RULES,
-      property_context:propertyContext(c.resolved,projects),
+      checks:checks(c,home),calculation_rules:CALCULATION_RULES,
+      property_context:propertyContext(c.resolved,followed),
       breakdown:c.projection.years.map(row=>breakdownAtYear(c.projection,row.year)),
     } : null,
     projects:analyseProjects(projects),charts,market_charts,

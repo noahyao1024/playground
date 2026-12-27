@@ -17,7 +17,9 @@ export async function POST(req: NextRequest) {
   }
 
   // For settlePerson, chargeId carries the subscriber whose charges are being cleared.
-  const { action, chargeId, walletOwnerId, note } = await req.json();
+  const body = await req.json().catch(() => null);
+  if (typeof body !== "object" || body === null) return NextResponse.json({ error: "Expected a JSON object" }, { status: 400 });
+  const { action, chargeId, walletOwnerId, note } = body;
   if (!chargeId) return NextResponse.json({ error: "chargeId is required" }, { status: 400 });
 
   if (action === "settle") {

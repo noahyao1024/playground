@@ -27,6 +27,7 @@ export async function GET(req: NextRequest) {
       positions: r.priced,
       failed: r.failures.length,
       skipped: r.skipped.length,
+      ...(down ? { error: "no price could be had" } : {}),
     }, { status: down ? 503 : 200 });
   } catch (err) {
     return NextResponse.json({ error: reason(err) }, { status: 500 });

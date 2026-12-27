@@ -323,7 +323,21 @@ describe("accounts", () => {
   it("asks for a new category when the kind changes and the old one does not fit", async () => {
     expect((await post({ action: "updateAccount", id: ICBC, updates: { kind: "liability" } })).status).toBe(400);
     expect((await post({ action: "updateAccount", id: ICBC, updates: { kind: "liability", category: "loan" } })).status).toBe(200);
-    expect((await post({ action: "updateAccount", id: "nope", updates: { name: "x" } })).status).toBe(404);
+    expect((await post({ action: "updateAccount", id: "00000000-0000-0000-0000-00000000dead", updates: { name: "x" } })).status).toBe(404);
+  });
+
+  it("answers 400 to a body that is not an object, the word null included", async () => {
+    for (const body of ["{", "null", "7"]) {
+      expect((await POST(new NextRequest("http://localhost/api/finance", { method: "POST", body }))).status, body).toBe(400);
+    }
+  });
+
+  it("refuses an id that cannot be one, which Postgres would fail on as a server error", async () => {
+    for (const [action, whose] of [["updateAccount", "account"], ["deleteAccount", "account"], ["deleteBalance", "balance"]]) {
+      for (const id of ["nope", "", undefined]) {
+        expect(await post({ action, id, updates: { name: "x" } }), action).toMatchObject({ status: 400, body: { error: `id is required: the ${whose}'s` } });
+      }
+    }
   });
 });
 

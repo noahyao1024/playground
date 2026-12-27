@@ -461,6 +461,13 @@ export function ofKind(inputs: ScenarioInputs, kind: HomeKind): ScenarioInputs {
   return { ...inputs, kind, maintenance: inputs.maintenance === MAINTENANCE[inputs.kind] ? MAINTENANCE[kind] : inputs.maintenance };
 }
 
+/** A home's annual value, near enough, from what it would rent for: IRAS takes a
+ *  year's rent without the maintenance fees in it, nor any furniture's hire,
+ *  which is not known here. */
+export function roughAnnualValue({ rent, maintenance }: Pick<ScenarioInputs, "rent" | "maintenance">): number {
+  return Math.min(INPUT_LIMITS.annual_value[1], Math.max(0, (rent - maintenance) * 12));
+}
+
 /** Inputs as kept somewhere they may have gone stale -- a scenario saved under
  *  limits since narrowed, a draft saved mid-keystroke: each input that still
  *  passes kept, each that does not at its default, rather than all of it lost. */
@@ -675,7 +682,7 @@ export function bankRateChanges(i: ScenarioInputs, sora: number[], months: numbe
  *  inputs' rates unless a path is given, as the growth model gives one. */
 export function rentOrBuy(inputs: ScenarioInputs, economy?: Economy): Projection {
   const i = inputs.guidance?.annual_value_auto
-    ? { ...inputs, annual_value: Math.min(10_000_000, inputs.rent * 12) } : inputs;
+    ? { ...inputs, annual_value: roughAnnualValue(inputs) } : inputs;
   const e = economy ?? steadyEconomy(i);
   const loan = round(i.price * (i.loan_share / 100));
   const downPayment = round(i.price - loan);
@@ -869,6 +876,7 @@ export function notesOn(i: ScenarioInputs): string[] {
   if (i.guidance?.tenure === "unknown") notes.push(i.kind === "hdb"
     ? "地契未填写，没有计入租约折损，结果偏向买房。组屋都是 99 年地契：请选择“有期限地契”并填写起始年份。"
     : "地契未填写，没有计入租约折损；若不是永久地契，结果偏向买房。请核实地契后填写。");
+  if (i.rent_costs === 0) notes.push("租房只计月租：租约印花税（四年以内的租约为总租金的 0.4%）和中介费按零计算，结果略偏向租房；可在高级设置填写每年费用。");
   if (i.kind === "private" && i.maintenance === MAINTENANCE.hdb) notes.push(`物业费是组屋的默认值 S$${MAINTENANCE.hdb}/月；私人住宅通常高得多，请填写实际金额。`);
   if (i.loan_type === "bank" && i.loan_share > 0) {
     const f = bankFinancing(i);
@@ -915,7 +923,7 @@ export function inputsFromMarket(data: MarketData, choice: { kind: "hdb"; town: 
     kind: "hdb",
     price: pair?.a,
     rent: pair?.b,
-    annual_value: pair ? pair.b * 12 : undefined,
+    annual_value: pair ? roughAnnualValue({ rent: pair.b, maintenance: MAINTENANCE.hdb }) : undefined,
     growth: pct(yearlyGrowth(price, 10) ?? yearlyGrowth(findSeries(data, "hdb_rpi", "ALL", "all"), 10)),
     rent_growth: pct(yearlyGrowth(rent, 10)),
   });

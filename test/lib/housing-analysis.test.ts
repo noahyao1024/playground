@@ -47,6 +47,12 @@ describe("housing analysis and images",()=>{
     expect(codes("leasehold")).not.toContain("lease_unknown");
   });
 
+  it("says so when renting is taken to cost the rent and nothing else",()=>{
+    const codes=(rent_costs: number)=>analyseHousing(housingMarket(),[],{...housingInputs(),rent_costs},"none",false).comparison!.checks.map(c=>c.code);
+    expect(codes(0)).toContain("renting_costs");
+    expect(codes(240)).not.toContain("renting_costs");
+  });
+
   it("escapes saved text in SVG and preserves gaps rather than joining them",()=>{
     const chart=marketChart({series:"ura_ppi",area:'<script>alert("x")</script>&',segment:"non-landed",start:"2025-Q1",values:[100,null,120]});
     const svg=chartSvg(chart);

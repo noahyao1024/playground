@@ -2,11 +2,15 @@ import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import { fetchAllRows } from "./paginate";
 import { publishedRates, settlementRates, type Rates } from "./settlement-rates";
 
+/** Nobody signs in to Supabase here. Left on, refreshing a session sets a timer
+ *  for each client made, one a request, which then outlives it. */
+export const SERVER_AUTH = { auth: { persistSession: false, autoRefreshToken: false } };
+
 export function getServerSupabase(): SupabaseClient | null {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !key) return null;
-  return createClient(url, key);
+  return createClient(url, key, SERVER_AUTH);
 }
 
 /** What auto-settling paid: how many charges, and how much in all. */
@@ -95,10 +99,10 @@ export async function generateChargesForMonth(
   skipped: Array<{ subscriber: string; service: string; month: string; currency: string }>;
 }> {
   const [
-    { data: subscriptions },
+    { data: subscriptions, error: subscriptionsError },
     allExistingCharges,
-    { data: services },
-    { data: subscribers },
+    { data: services, error: servicesError },
+    { data: subscribers, error: subscribersError },
   ] = await Promise.all([
     subscriberId
       ? supabase.from("subscriptions").select("*").eq("active", true).eq("subscriber_id", subscriberId)
@@ -119,8 +123,9 @@ export async function generateChargesForMonth(
     supabase.from("subscribers").select("*"),
   ]);
 
-  if (!subscriptions || !services || !subscribers) {
-    throw new Error("Failed to fetch data");
+  const failed = subscriptionsError ?? servicesError ?? subscribersError;
+  if (failed || !subscriptions || !services || !subscribers) {
+    throw new Error(`Failed to fetch data${failed ? `: ${failed.message}` : ""}`);
   }
 
   // Build a set of "subscriber::service::month" keys for all existing charges
