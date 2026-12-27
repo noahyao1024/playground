@@ -231,8 +231,9 @@ describe("saving and deleting a scenario", () => {
 
   it("turns away an action it does not know, and a body that is not JSON", async () => {
     expect((await post({ action: "sellEverything" })).status).toBe(400);
-    const res = await POST(new NextRequest("http://localhost/api/housing", { method: "POST", body: "{" }));
-    expect(res.status).toBe(400);
+    for (const body of ["{", "null", "7"]) {
+      expect((await POST(new NextRequest("http://localhost/api/housing", { method: "POST", body }))).status, body).toBe(400);
+    }
   });
 });
 

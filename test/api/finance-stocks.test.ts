@@ -368,7 +368,7 @@ describe("the daily job's call", () => {
   it("answers 503 when no price could be had, so the job asks again", async () => {
     await importHeld();
     prices = { AAPL: 503, MSFT: 503, "0700.HK": 503 };
-    expect(await cron()).toMatchObject({ status: 503, body: { accounts: 1, positions: 0, failed: 3 } });
+    expect(await cron()).toMatchObject({ status: 503, body: { error: "no price could be had", accounts: 1, positions: 0, failed: 3 } });
   });
 
   it("answers no one else", async () => {

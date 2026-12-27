@@ -1,4 +1,4 @@
-import { clampInputs, rentOrBuy, type MarketData, type ScenarioInputs } from "./housing";
+import { clampInputs, rentOrBuy, roughAnnualValue, type MarketData, type ScenarioInputs } from "./housing";
 import { parseGuidance } from "./housing-guidance";
 import { estimatesFor, expectedEconomy, marketModel, stressed, withEstimates, type Model, type Stress } from "./housing-model";
 
@@ -7,7 +7,7 @@ import { estimatesFor, expectedEconomy, marketModel, stressed, withEstimates, ty
 export function comparisonInputs(inputs: ScenarioInputs) {
   const typed = clampInputs(inputs);
   try { if (typed.guidance) typed.guidance = parseGuidance(typed.guidance); } catch { delete typed.guidance; }
-  if (typed.guidance?.annual_value_auto) typed.annual_value = Math.min(10_000_000, typed.rent * 12);
+  if (typed.guidance?.annual_value_auto) typed.annual_value = roughAnnualValue(typed);
   return typed;
 }
 

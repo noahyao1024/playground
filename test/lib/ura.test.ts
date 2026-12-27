@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createClient } from "@supabase/supabase-js";
 import { startPostgrest, type Row, type StandIn } from "../helpers/postgrest";
 import { RENT_QUARTERS, UraError, bandOf, batchOf, monthOf, readProjects, refPeriod, refreshProjects, rentsIn, salesIn, uraClient } from "@/lib/ura";
@@ -36,6 +36,8 @@ function fakeUra() {
   const state = {
     broken: null as number | null,
     brokenQuarter: null as string | null,
+    /** Files refused, as when the token no longer stands. */
+    refused: false,
     batches: { 1: [] as unknown[], 2: [] as unknown[], 3: [watertownSales(), otherSales] as unknown[], 4: [] as unknown[] } as Record<number, unknown[]>,
     rent: 4_500,
   };
@@ -47,7 +49,7 @@ function fakeUra() {
     if (url.endsWith("/insertNewToken/v1")) {
       return Response.json(headers.AccessKey === KEY ? { Status: "Success", Message: "", Result: "token-1" } : { Status: "Failed", Message: "Invalid access key", Result: "" });
     }
-    if (headers.Token !== "token-1" || headers.AccessKey !== KEY) return Response.json({ Status: "Failed", Message: "Invalid token" });
+    if (state.refused || headers.Token !== "token-1" || headers.AccessKey !== KEY) return Response.json({ Status: "Failed", Message: "Invalid token" });
     const params = new URL(url).searchParams;
     if (params.get("service") === "PMI_Resi_Transaction") return Response.json({ Status: "Success", Message: "", Result: state.batches[Number(params.get("batch"))] ?? [] });
     if (params.get("service") === "PMI_Resi_Rental") {
@@ -127,6 +129,71 @@ describe("uraClient", () => {
     await expect(uraClient({ key: "not-it", fetcher: wrong.fetcher, spacing: 0 }).transactions(1)).rejects.toThrow("refused: Invalid access key");
     const garbled = (async () => new Response("<html>", { status: 200 })) as unknown as typeof fetch;
     await expect(uraClient({ key: KEY, fetcher: garbled, spacing: 0 }).transactions(1)).rejects.toThrow("an answer that is not JSON");
+  });
+});
+
+describe("the token of the day", () => {
+  const MINUTE = 60_000;
+  const at = (time: string | number) => vi.setSystemTime(new Date(time));
+  const tokens = (ura: ReturnType<typeof fakeUra>) => ura.asked.filter((a) => a.url.endsWith("/insertNewToken/v1")).length;
+  const read = (ura: ReturnType<typeof fakeUra>, key = KEY) => uraClient({ key, fetcher: ura.fetcher, spacing: 0 }).transactions(3);
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); at("2026-10-05T01:00:00Z"); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("is asked for once, however many developments are followed one after the other", async () => {
+    const ura = fakeUra();
+    await read(ura);
+    at("2026-10-05T01:00:20Z");
+    await read(ura);
+    at("2026-10-05T12:59:00Z");
+    await Promise.all([read(ura), read(ura)]);
+    expect(tokens(ura)).toBe(1);
+    // Half a day on, and for another key, it is asked for anew.
+    at("2026-10-05T13:00:00Z");
+    await read(ura);
+    expect(tokens(ura)).toBe(2);
+    await expect(read(ura, "another")).rejects.toThrow("refused: Invalid access key");
+    expect(tokens(ura)).toBe(3);
+  });
+
+  it("is not used past midnight in Singapore", async () => {
+    const ura = fakeUra();
+    at("2026-10-05T15:59:00Z");
+    await read(ura);
+    at("2026-10-05T16:01:00Z");
+    await read(ura);
+    expect(tokens(ura)).toBe(2);
+  });
+
+  it("is asked for anew once refused or not given, but never twice within a minute", async () => {
+    const ura = fakeUra(), start = Date.now();
+    await read(ura);
+    at(start + 10 * MINUTE);
+    ura.state.refused = true;
+    await expect(read(ura)).rejects.toThrow("refused: Invalid token");
+    ura.state.refused = false;
+    await read(ura);
+    expect(tokens(ura)).toBe(2);
+
+    const down = fakeUra();
+    down.state.broken = 403;
+    await expect(read(down)).rejects.toThrow("HTTP 403");
+    down.state.broken = null;
+    at(start + 10 * MINUTE + 59_000);
+    await expect(read(down)).rejects.toThrow("HTTP 403");
+    expect(tokens(down)).toBe(1);
+    at(start + 11 * MINUTE);
+    await read(down);
+    expect(tokens(down)).toBe(2);
+  });
+
+  it("is kept when a file fails for another reason", async () => {
+    const ura = fakeUra(), client = uraClient({ key: KEY, fetcher: ura.fetcher, spacing: 0 });
+    ura.state.brokenQuarter = "26q2";
+    await expect(client.rentals("2026-Q2")).rejects.toThrow("HTTP 502");
+    at("2026-10-05T01:10:00Z");
+    await read(ura);
+    expect(tokens(ura)).toBe(1);
   });
 });
 

@@ -6,6 +6,7 @@ import { linkHousingProject } from "@/lib/housing-draft";
 import { EMPTY_PROPERTY, listingFilters, listingUrl, parseProperty, propertyComparables, propertyContext, quoteSource, referenceQuote } from "@/lib/housing-property";
 import { PropertyInputs } from "@/components/housing/property-inputs";
 import { Developments } from "@/components/housing/developments";
+import { RENT_QUARTERS } from "@/lib/ura";
 import { housingInputs, housingProject } from "../helpers/housing-fixtures";
 
 describe("property identity and comparable quotes", () => {
@@ -86,5 +87,8 @@ describe("property identity and comparable quotes", () => {
     const html = renderToStaticMarkup(createElement(Developments, { projects: [project], ura: true, onFollow: async () => {}, onUnfollow: async () => {}, onCompare: () => {} }));
     expect(html).not.toContain("Rent or buy:");
     expect(html).toContain("更新 URA");
+    // What the page says it read is what is read: the quarter running and those before it.
+    expect(RENT_QUARTERS).toBe(6);
+    expect(html).toContain("in the quarter running and the five before it");
   });
 });

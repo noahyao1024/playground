@@ -2,7 +2,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { stubFrankfurter } from "../helpers/frankfurter";
 import { calls, startPostgrest, type Row, type StandIn } from "../helpers/postgrest";
 import { generateChargesForMonth, getServerSupabase, monthlyRates } from "@/lib/billing";
+import { financeDatabase } from "@/lib/finance-server";
 import { resumed } from "@/lib/store";
+
+vi.mock("@/lib/auth", () => ({ auth: async () => null }));
 
 const ANN = "p-ann", BEA = "p-bea";
 const SVC = "s-svc";
@@ -38,7 +41,32 @@ afterEach(async () => {
   await db?.close();
 });
 
+describe("the server's Supabase client", () => {
+  it("leaves no timer behind, as one is made for every request", async () => {
+    const every = vi.spyOn(globalThis, "setInterval");
+    try {
+      const billing = await start(tables());
+      const finance = financeDatabase()!;
+      // Only the first of them would set it, once its sign-in had started up.
+      await Promise.all([billing.auth.getSession(), finance.auth.getSession()]);
+      expect(every).not.toHaveBeenCalled();
+    } finally {
+      every.mockRestore();
+    }
+  });
+});
+
 describe("generateChargesForMonth", () => {
+  it("bills nothing when a table cannot be read, and says what the database said", async () => {
+    db = await startPostgrest(tables(), {
+      intercept: (req) => (req.table === "services" ? { status: 500, body: { code: "57014", message: "canceling statement due to statement timeout" } } : undefined),
+    });
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", db.url);
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "stand-in");
+    await expect(generateChargesForMonth(getServerSupabase()!, "2026-02", ratesFor)).rejects.toThrow("Failed to fetch data: canceling statement due to statement timeout");
+    expect(db.tables.charges).toHaveLength(0);
+  });
+
   it("bills every month from the start to the target, each at its own rate, on the start day clamped to the month", async () => {
     const supabase = await start(tables());
     const result = await generateChargesForMonth(supabase, "2026-03", ratesFor);

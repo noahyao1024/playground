@@ -727,6 +727,12 @@ export function saveMachines(machines: Machine[]): void {
   setItem(MACHINES_KEY, machines);
 }
 
+/** The machines with one that was deleted put back where it was, once. */
+export function withMachineBack(machines: Machine[], machine: Machine, place: number): Machine[] {
+  if (machines.some((m) => m.id === machine.id)) return machines;
+  return [...machines.slice(0, place), machine, ...machines.slice(place)];
+}
+
 export function genId(): string {
   return Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 }

@@ -39,7 +39,7 @@ to editors only, who get them from `GET /api/data`.
 
 Writes go through `/api/*` routes, which run server-side with the service-role
 key and gate on `isAllowedEmail(session.user.email)` against the allowlist in
-[`src/lib/auth.ts`](src/lib/auth.ts). The check reads `session.user` and then
+[`src/lib/access.ts`](src/lib/access.ts). The check reads `session.user` and then
 the address — not merely whether a session exists — so a NextAuth config error
 that yields a session object without a user still returns 401.
 
@@ -67,7 +67,7 @@ as finance's, although the market figures themselves are public data.
 Housing's guided comparison starts with an asking/negotiated price and a comparable
 whole-home monthly rent, then explicitly confirms residency, property count and
 home kind. Fees, loan terms and growth estimates remain editable in advanced
-settings. AV defaults to rent × 12 as a clearly labeled rough proxy (capped at
+settings. AV defaults to (rent − maintenance) × 12 as a clearly labeled rough proxy (capped at
 S$10 million); a verified IRAS annual value overrides it. Renovation has explicit
 zero/simple/more templates, each editable. These are cost comparisons, not mortgage approval or affordability checks.
 

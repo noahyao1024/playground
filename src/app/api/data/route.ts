@@ -47,7 +47,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Supabase not configured" }, { status: 500 });
   }
 
-  const { action, table, data, id, updates } = await req.json();
+  const body = await req.json().catch(() => null);
+  if (typeof body !== "object" || body === null) return NextResponse.json({ error: "Expected a JSON object" }, { status: 400 });
+  const { action, table, data, id, updates } = body;
 
   try {
     const validTables = ["services", "subscribers", "subscriptions", "charges", "payment_methods", "wallet_entries"];

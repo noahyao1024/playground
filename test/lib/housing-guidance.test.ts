@@ -73,7 +73,7 @@ describe("required facts and saved metadata", () => {
     const rough = rentOrBuy(i);
     const verified = rentOrBuy({ ...i, guidance:{ ...guide, annual_value_auto:false } });
     expect(rough.years[1].own_monthly).toBeGreaterThan(verified.years[1].own_monthly);
-    expect(rough.years[1].own_monthly).toBe(rentOrBuy({ ...i, annual_value:72000, guidance:{ ...guide, annual_value_auto:false } }).years[1].own_monthly);
+    expect(rough.years[1].own_monthly).toBe(rentOrBuy({ ...i, annual_value:(6000 - i.maintenance) * 12, guidance:{ ...guide, annual_value_auto:false } }).years[1].own_monthly);
   });
   it("keeps dates reproducible, and reads a comparison saved with a TOP year without it", () => {
     const g = { ...newGuidance("2026-10-05"), tenure: "leasehold" as const, lease_start: 2000 };

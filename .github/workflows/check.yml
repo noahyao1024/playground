@@ -24,6 +24,8 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
+    # It takes two. A test that hangs would hold the runner for GitHub's six hours.
+    timeout-minutes: 15
     services:
       postgres:
         image: postgres:16

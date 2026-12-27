@@ -75,7 +75,7 @@ describe("housing analysis API",()=>{
     expect(body.comparison.effective_inputs).toEqual(c.resolved);
     expect(body.comparison.projection).toEqual(c.projection);
     expect(body.comparison.effective_inputs.loan_rate).not.toBe(body.comparison.inputs.loan_rate);
-    expect(body.comparison.effective_inputs.annual_value).toBe(housingInputs().rent*12);
+    expect(body.comparison.effective_inputs.annual_value).toBe((housingInputs().rent-housingInputs().maintenance)*12);
     expect(body.comparison.simulation).toEqual(summarize(simulate(c.resolved,c.model)));
     expect(body.comparison.simulation.paths).toBe(PATHS);
     const final=c.projection.years.at(-1)!;
@@ -125,6 +125,21 @@ describe("housing analysis API",()=>{
     const svg=await CHART.GET(req(`/api/housing/chart?scenario_id=${ID}&chart=cumulative-costs`));
     expect(svg.status).toBe(200);
     expect(await svg.text()).toContain("Cumulative housing costs paid");
+  });
+
+  it("still finds the comparison's own development when asked about another",async()=>{
+    const {sales,rents,...metadata}=housingProject("OTHER CONDO");
+    db.tables.housing_projects.push({...metadata,tenure:"Freehold",segment:"CCR"});
+    db.tables.housing_project_sales.push(...sales.map((sale,k)=>({id:`other-sale-${k}`,project:"OTHER CONDO",...sale})));
+    db.tables.housing_project_rents.push(...rents.map((rent,k)=>({id:`other-rent-${k}`,project:"OTHER CONDO",...rent})));
+    db.tables.housing_scenarios[0].inputs={...housingInputs(),property:{...EMPTY_PROPERTY,project:"EXAMPLE CONDO",area:550,bedrooms:1,bathrooms:1}};
+    const alone=await (await get(`?scenario_id=${ID}&simulation=false&project=EXAMPLE%20CONDO`)).json();
+    const other=await (await get(`?scenario_id=${ID}&simulation=false&project=OTHER%20CONDO`)).json();
+    expect(other.projects.map((p:{name:string})=>p.name)).toEqual(["OTHER CONDO"]);
+    expect(other.comparison.property_context).toMatchObject({project_available:true,comparables:{prices:{count:2,p50:760000}}});
+    // What is said of the comparison is of its own home, not of the one asked about.
+    expect(other.comparison.checks).toEqual(alone.comparison.checks);
+    expect(other.comparison.checks.map((c:{code:string})=>c.code)).not.toContain("property_project_unavailable");
   });
 
   it("compares saved and unsaved what-ifs without any write or token in chart URLs",async()=>{

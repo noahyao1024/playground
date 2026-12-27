@@ -160,7 +160,8 @@ export type BandRow = {
 /** A development's latest year by size. The bands are the ones URA puts its
  *  rental contracts in; a sale falls in the one holding its floor area, or,
  *  where no contract was in a band that would hold it, a band of a hundred
- *  square feet of its own. Smallest first. */
+ *  square feet of its own. Several homes sold in one deal are left out: the
+ *  area given is all of theirs, and no home's. Smallest first. */
 export function byBand(p: Pick<Project, "sales" | "rents">): BandRow[] {
   const { sales, rents } = lastYear(p);
   const bands = new Map<string, Band>();
@@ -172,6 +173,7 @@ export function byBand(p: Pick<Project, "sales" | "rents">): BandRow[] {
   const known = [...bands.values()];
   const salesIn = new Map<string, ProjectSale[]>();
   for (const s of sales) {
+    if (s.units !== 1) continue;
     const sqft = sqftOf(s);
     const b = known.find((k) => inBand(sqft, k)) ?? { low: Math.floor(sqft / 100) * 100, high: Math.floor(sqft / 100) * 100 + 100 };
     bands.set(bandKey(b), b);
@@ -184,7 +186,7 @@ export function byBand(p: Pick<Project, "sales" | "rents">): BandRow[] {
     .map((band) => {
       const sold = salesIn.get(bandKey(band)) ?? [];
       const let_ = rents.filter((r) => r.sqft_low === band.low && r.sqft_high === band.high);
-      const prices = summarize(sold.map((s) => s.price / s.units));
+      const prices = summarize(sold.map((s) => s.price));
       const rentSummary = summarize(let_.map((r) => r.rent));
       const counts = new Map<number, number>();
       for (const r of let_) if (r.bedrooms !== null) counts.set(r.bedrooms, (counts.get(r.bedrooms) ?? 0) + 1);

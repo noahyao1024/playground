@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_INPUTS, comparisonReady, rentOrBuy, type MarketData, type ScenarioInputs } from "@/lib/housing";
-import { NEW_DRAFT, fromMarket, guidanceOf, linkHousingProject, withAuto, withChanges, withNumber, type Draft, type MarketChoice } from "@/lib/housing-draft";
+import { NEW_DRAFT, fromMarket, guidanceOf, newFrom, linkHousingProject, withAuto, withChanges, withNumber, type Draft, type MarketChoice } from "@/lib/housing-draft";
+import { todayInSG } from "@/lib/dates";
 import { CPF_PR_RULES, newGuidance } from "@/lib/housing-guidance";
 import { EMPTY_PROPERTY, type HousingQuote } from "@/lib/housing-property";
 import { housingInputs, housingMarket, housingProject } from "../helpers/housing-fixtures";
@@ -43,6 +44,38 @@ describe("another kind of home", () => {
   });
 });
 
+describe("a new comparison", () => {
+  const { guidance } = housingInputs();
+  const open: Draft = { id: "kept", name: "Kept", inputs: {
+    ...housingInputs(), renovation: 45_000, annual_value: 28_000, auto: [],
+    property: { ...EMPTY_PROPERTY, project: "EXAMPLE CONDO" },
+    guidance: { ...guidance!, tenure: "leasehold", lease_start: 2014, lease_term: 999, cpf_limit: 300_000, annual_value_auto: false },
+  } };
+
+  it("keeps the open one's buyer, loan and costs, and leaves the home to be filled in", () => {
+    const before = structuredClone(open);
+    const { id, name, inputs } = newFrom(open);
+    expect(open).toEqual(before);
+    expect([id, name, inputs.price, inputs.rent, inputs.property]).toEqual([null, "", NaN, NaN, undefined]);
+    // Another home's lease and CPF limit say nothing of this one.
+    expect(inputs.guidance).toEqual({ ...guidance, tenure: "unknown", lease_start: null, lease_term: 99, cpf_limit: null, annual_value_auto: true, as_of: todayInSG() });
+    expect(inputs.auto).toEqual(NEW_DRAFT.inputs.auto);
+    for (const key of ["residency", "nth", "kind", "market", "loan_type", "loan_share", "loan_years", "renovation", "maintenance", "cpf_balance", "years"] as const) expect(inputs[key]).toBe(open.inputs[key]);
+    // The buyer was confirmed: the price and the rent are all it waits for.
+    expect(comparisonReady(inputs)).toBe(false);
+    expect(comparisonReady({ ...inputs, price: 900_000, rent: 3_000 })).toBe(true);
+  });
+
+  it("goes by today's CPF rules, whichever the open one was kept under", () => {
+    const old = { ...open, inputs: { ...open.inputs, guidance: { ...open.inputs.guidance!, cpf_rules: "2026-2027-v1" as const, cpf_scheme: "full" as const } } };
+    expect(newFrom(old).inputs.guidance).toMatchObject({ cpf_rules: CPF_PR_RULES, cpf_scheme: "graduated" });
+    const agreed = { ...open, inputs: { ...open.inputs, guidance: { ...open.inputs.guidance!, cpf_rules: CPF_PR_RULES, cpf_scheme: "full" as const } } } satisfies Draft;
+    expect(newFrom(agreed).inputs.guidance).toMatchObject({ cpf_rules: CPF_PR_RULES, cpf_scheme: "full" });
+    // One kept before there was any guidance gets the form's.
+    expect(newFrom({ id: "old", name: "Old", inputs: DEFAULT_INPUTS }).inputs.guidance).toMatchObject({ cpf_rules: CPF_PR_RULES, as_of: todayInSG(), confirmed: false });
+  });
+});
+
 describe("a home chosen on the market", () => {
   it("starts a new comparison, so that keeping it leaves the one that was open as it was", () => {
     const open: Draft = { id: "kept", name: "Kept", inputs: housingInputs() };
@@ -53,6 +86,9 @@ describe("a home chosen on the market", () => {
     const { inputs } = fromMarket(open, data, flat);
     for (const key of ["residency", "loan_years", "cpf_balance", "years"] as const) expect(inputs[key]).toBe(before.inputs[key]);
     expect(inputs.guidance).toMatchObject({ salary: 6500, age: 36, confirmed: false });
+    // Looked at today, and with nothing of the open one's home.
+    const elsewhere = { ...open, inputs: { ...open.inputs, guidance: { ...open.inputs.guidance!, cpf_limit: 300_000 } } };
+    for (const choice of [condo, flat, size]) expect(fromMarket(elsewhere, data, choice).inputs.guidance).toMatchObject({ as_of: todayInSG(), cpf_limit: null });
     // One not kept yet is still being named.
     expect(fromMarket({ ...open, id: null, name: "Named first" }, data, flat).name).toBe("Named first");
   });

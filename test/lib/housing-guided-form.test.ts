@@ -26,6 +26,20 @@ describe("guided housing form", () => {
     expect(html).toContain("CPF 官方计算器");
   });
 
+  it("works the annual value out from the rent less the maintenance, and says so", () => {
+    const html = renderToStaticMarkup(createElement(GuidedInputs, { inputs: { ...DEFAULT_INPUTS, rent: 5_000, maintenance: 350, guidance: newGuidance("2026-10-05") }, onChange: () => {} }));
+    expect(html).toContain("粗估 S$55,800/年（整套月租减去管理费，再乘 12）");
+  });
+
+  it("says the home's rise in value has the lease's loss taken off, where there is a lease", () => {
+    const render = (tenure: "leasehold" | "freehold") => renderToStaticMarkup(createElement(RentOrBuy, {
+      draft: { id: null, name: "", inputs: { ...DEFAULT_INPUTS, guidance: { ...newGuidance("2026-10-05"), confirmed: true, tenure, lease_start: 2020 } } },
+      setDraft: () => {}, market: { series: [], refreshed_at: null }, scenarios: [], onSaved: () => {}, onDeleted: () => {}, onConfirm: () => {},
+    }));
+    expect(render("leasehold")).toContain("at 3.0% a year, less what the lease loses, set against the costs");
+    expect(render("freehold")).toContain("at 3.0% a year, set against the costs");
+  });
+
   it("says when a comparison looks further ahead than futures are drawn, rather than wait for them for ever", () => {
     // Every series HDB's futures replay, a quarter at a time for 23 years.
     const n = 92;

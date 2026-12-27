@@ -54,12 +54,8 @@ export async function POST(req: NextRequest) {
   const db = financeDatabase();
   if (!db) return json({ error: "Supabase not configured" }, 500);
 
-  let body: Record<string, unknown>;
-  try {
-    body = await req.json();
-  } catch {
-    return json({ error: "Expected a JSON body" }, 400);
-  }
+  const body: Record<string, unknown> | null = await req.json().catch(() => null);
+  if (typeof body !== "object" || body === null) return json({ error: "Expected a JSON body" }, 400);
 
   try {
     switch (body.action) {
@@ -68,7 +64,7 @@ export async function POST(req: NextRequest) {
       case "deleteAccount": return await deleteAccount(db, body.id);
       case "recordBalances": return await recordBalances(db, body.as_of, body.entries);
       case "deleteBalance": {
-        if (typeof body.id !== "string") throw new Invalid("id is required");
+        if (!isUuid(body.id)) throw new Invalid("id is required: the balance's");
         const { error } = await db.from("finance_balances").delete().eq("id", body.id);
         if (error) throw error;
         return json({ ok: true });
@@ -270,7 +266,7 @@ async function balanceCount(db: SupabaseClient, accountId: string): Promise<numb
 }
 
 async function updateAccount(db: SupabaseClient, id: unknown, input: unknown) {
-  if (typeof id !== "string") throw new Invalid("id is required");
+  if (!isUuid(id)) throw new Invalid("id is required: the account's");
   const updates = (input ?? {}) as Record<string, unknown>;
   const { data: current, error: readError } = await db.from("finance_accounts").select("*").eq("id", id).maybeSingle();
   if (readError) throw readError;
@@ -686,7 +682,7 @@ async function revalueAction(db: SupabaseClient, accountId: unknown, prices: unk
 }
 
 async function deleteAccount(db: SupabaseClient, id: unknown) {
-  if (typeof id !== "string") throw new Invalid("id is required");
+  if (!isUuid(id)) throw new Invalid("id is required: the account's");
   if ((await balanceCount(db, id)) > 0) {
     return json({ error: "It has recorded balances. Archive it instead, so its history stays." }, 409);
   }

@@ -31,6 +31,10 @@ export function isAllowedEmail(email: string | null | undefined): boolean {
   return !!e && (ALLOWED_EMAILS.includes(e) || adminEmails().includes(e));
 }
 
+/** Whether Google vouches for the address an account signs in with. What it may
+ *  do here goes by that address alone, so one its holder never proved is not let in. */
+export const ownsAddress = (profile?: { email_verified?: boolean | null } | null) => profile?.email_verified !== false;
+
 /** What a signed-in address may do, for the browser to show. */
 export type Roles = { canEdit: boolean; isOwner: boolean };
 
